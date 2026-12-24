@@ -3088,6 +3088,8 @@ async function avitoMessengerListChats(sql, profile, input = {}) {
   const auth = await avitoMessengerCredentials(profile);
   const state = await avitoMessengerState(sql);
   const owners = await avitoMessengerOwnerMap(sql, state);
+  const seenDoc = await getDoc(sql, "avito_view_state", "messenger_inbox_seen_" + String(profile.id));
+  const seenAt = Number(seenDoc?.seen_at || 0);
   const assignmentDoc = await getDoc(sql, "avito_view_state", "messenger_assignments") || { chat_owner_map: {} };
   const chats = [];
   for (let offset = 0; offset < 1000; offset += 100) {
@@ -3118,23 +3120,31 @@ async function avitoMessengerListChats(sql, profile, input = {}) {
         last_direction: String(last?.direction || ""),
         last_type: String(last?.type || ""),
         unread_count: Number(chat?.unread_count || chat?.unreadCount || 0),
+        has_new_message: Number(chat?.unread_count || chat?.unreadCount || 0) > 0 && (() => {
+          const raw = last?.created || last?.created_at || chat?.updated || chat?.created || 0;
+          const ts = typeof raw === "number" ? (raw < 1000000000000 ? raw * 1000 : raw) : (Date.parse(raw) || 0);
+          return !seenAt || ts > seenAt;
+        })(),
         requires_reply: avitoMessengerNeedsReply(last),
         chat_type: String(chat?.type || chat?.chat_type || "u2i")
       });
     }
-    if (rows.length < 100) break;
+    if (rows.length < 100) break;    if (input.summary_only === true || rows.length < 100) break;
   }
   const profiles = await getCollection(sql, "profiles");
   const profileNames = new Map(profiles.map(p => [String(p.id), String(p.full_name || p.email || p.id)]));
   for (const chat of chats) if (chat.owner_id) chat.owner_name = profileNames.get(chat.owner_id) || chat.owner_id;
   chats.sort((a, b) => Number(b.last_created || 0) - Number(a.last_created || 0));
   const unanswered = chats.filter(chat => chat.requires_reply);
+  const personalDoc = await getDoc(sql, "avito_view_state", "messenger_personal_templates_" + String(profile.id));
   return {
     ok: true, chats, total: chats.length, unanswered_count: unanswered.length,
     unassigned_count: chats.filter(chat => !chat.owner_id).length,
+    new_unread_count: chats.filter(chat => chat.has_new_message).length,
     can_view_all: isLeader(profile),
     templates: (await avitoMessengerSettings(sql)).templates || [],
-    profiles: isLeader(profile) ? (await getCollection(sql, "profiles")).filter(p => p.is_active !== false && ["manager","sales","agent","boss","admin"].includes(p.role)).map(p => ({ id: String(p.id), name: String(p.full_name || p.email || p.id), role: String(p.role) })) : []
+    personal_templates: Array.isArray(personalDoc?.templates) ? personalDoc.templates : [],
+    profiles: isLeader(profile) ? profiles.filter(p => p.is_active !== false && ["manager","sales","agent","boss","admin"].includes(p.role)).map(p => ({ id: String(p.id), name: String(p.full_name || p.email || p.id), role: String(p.role) })) : []
   };
 }
 
@@ -3200,6 +3210,23 @@ async function avitoMessengerMarkRead(sql, profile, input) {
     {}
   );
   return { ok: true };
+}
+
+async function avitoMessengerSavePersonalTemplates(sql, profile, input) {
+  const templates = Array.isArray(input.templates) ? input.templates.slice(0, 8).map((t, i) => ({
+    id: "personal_" + (i + 1), title: String(t?.title || ("Мой шаблон " + (i + 1))).trim().slice(0, 60),
+    text: String(t?.text || "").trim().slice(0, 1000)
+  })).filter(t => t.title && t.text) : [];
+  const docId = "messenger_personal_templates_" + String(profile.id);
+  await putDoc(sql, "avito_view_state", docId, { id: docId, profile_id: String(profile.id), templates, updated_at: new Date().toISOString() });
+  return { ok: true, templates };
+}
+
+async function avitoMessengerMarkInboxSeen(sql, profile) {
+  const docId = "messenger_inbox_seen_" + String(profile.id);
+  const seenAt = Date.now();
+  await putDoc(sql, "avito_view_state", docId, { id: docId, profile_id: String(profile.id), seen_at: seenAt, updated_at: new Date().toISOString() });
+  return { ok: true, seen_at: seenAt };
 }
 
 async function avitoMessengerSaveTemplates(sql, profile, input) {
@@ -3354,6 +3381,8 @@ export async function handler(event) {
     if (input.op === "avito_messenger_send") return response(200, await avitoMessengerSendMessage(sql, profile, input), event);
     if (input.op === "avito_messenger_mark_read") return response(200, await avitoMessengerMarkRead(sql, profile, input), event);
     if (input.op === "avito_messenger_templates_save") return response(200, await avitoMessengerSaveTemplates(sql, profile, input), event);
+    if (input.op === "avito_messenger_personal_templates_save") return response(200, await avitoMessengerSavePersonalTemplates(sql, profile, input), event);
+    if (input.op === "avito_messenger_mark_inbox_seen") return response(200, await avitoMessengerMarkInboxSeen(sql, profile), event);
     if (input.op === "avito_messenger_assign") return response(200, await avitoMessengerAssignChat(sql, profile, input), event);
     if (input.op === "avito_messenger_bulk_send") return response(200, await avitoMessengerBulkSend(sql, profile, input), event);
     if (input.op === "avito_connection_check") return response(200, await avitoApiConnectionCheck(sql, profile), event);
