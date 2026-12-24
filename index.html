@@ -376,7 +376,7 @@ th,td{padding:10px 9px}
 <div class="muted" id="avitoHistoryProgress">Можно загрузить прошлые звонки за выбранный период. При большом объёме CRM продолжит импорт порциями.</div>
 </section>
 <section class="avito-section" id="avitoEmployeeMappingSection">
-<div class="avito-section-heading"><div><h2>Сотрудники Avito и CRM</h2><p>Один раз сопоставьте корпоративных сотрудников Avito с профилями LEGENDIZ CRM.</p></div><button id="avitoEmployeesLoadBtn" onclick="loadAvitoEmployees()">Загрузить сотрудников Avito</button></div>
+<div class="avito-section-heading"><div><h2>Сотрудники Avito и CRM</h2><p>Закрепите аккаунт сотрудника Avito за профилем CRM. После назначения звонки, которые Avito относит к этому сотруднику, будут автоматически попадать назначенному менеджеру.</p></div><button id="avitoEmployeesLoadBtn" onclick="loadAvitoEmployees()">Загрузить сотрудников Avito</button></div>
 <div id="avitoEmployeeMapping" class="avito-account-list"><p class="muted">Нажмите «Загрузить сотрудников Avito», чтобы получить список.</p></div>
 <div class="avito-account-actions"><button id="avitoEmployeeMappingSaveBtn" class="primary" onclick="saveAvitoEmployeeMapping()" disabled>Сохранить сопоставление</button></div>
 </section>
@@ -960,9 +960,31 @@ function renderAvitoEmployeeMapping(){
  const host=$('avitoEmployeeMapping');if(!host)return;
  if(!avitoEmployees.length){host.innerHTML='<p class="muted">Список сотрудников Avito ещё не загружен.</p>';return;}
  const options='<option value="">Не сопоставлен</option>'+avitoEmployeeProfiles.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · '+esc(roleLabel(p.role))+(p.email?' · '+esc(p.email):'')+'</option>').join('');
- host.innerHTML=avitoEmployees.map(e=>'<div class="avito-account"><strong>'+esc(e.name||('Сотрудник Avito '+e.employee_id))+'</strong><div class="muted">Avito ID: '+esc(e.employee_id)+(e.is_unlisted?' · ID получен из статистики, отсутствует в списке сотрудников Avito':'')+(e.email?' · '+esc(e.email):'')+(e.phones?.length?' · '+esc(e.phones.join(', ')):'')+'</div><label>Профиль CRM</label><select id="avitoMap_'+esc(e.employee_id)+'">'+options+'</select></div>').join('');
+ host.innerHTML=avitoEmployees.map(e=>'<div class="avito-account"><strong>'+esc(e.name||('Сотрудник Avito '+e.employee_id))+'</strong><div class="muted">Avito ID: '+esc(e.employee_id)+(e.is_unlisted?' · ID получен из статистики, отсутствует в списке сотрудников Avito':'')+(e.email?' · '+esc(e.email):'')+(e.phones?.length?' · '+esc(e.phones.join(', ')):'')+'</div><label>Закрепить аккаунт за сотрудником CRM</label><select id="avitoMap_'+esc(e.employee_id)+'">'+options+'</select><div class="avito-account-actions"><button class="primary" id="avitoAssign_'+esc(e.employee_id)+'" onclick="assignAvitoEmployee(\''+esc(e.employee_id)+'\')">Назначить аккаунт</button></div></div>').join('');
  for(const e of avitoEmployees){const el=$('avitoMap_'+e.employee_id);if(el)el.value=e.crm_profile_id||'';}
 }
+async function assignAvitoEmployee(employeeId){
+ const profile_id=$('avitoMap_'+employeeId)?.value||'';
+ if(!profile_id){alert('Выберите сотрудника CRM, за которым закрепить аккаунт Avito.');return;}
+ const btn=$('avitoAssign_'+employeeId);if(btn){btn.disabled=true;btn.textContent='Закрепляем…';}
+ try{
+  let result=await ydbCall({op:'avito_employee_assign',employee_id:employeeId,profile_id});
+  let reassigned=result.reassigned_count||0,loops=0;
+  while(result.remaining_count>0&&loops<20){
+   loops++;
+   if(btn)btn.textContent='Назначаем звонки из истории…';
+   result=await ydbCall({op:'avito_employee_assign',employee_id:employeeId,profile_id});
+   reassigned+=result.reassigned_count||0;
+  }
+  const employee=avitoEmployees.find(e=>String(e.employee_id)===String(employeeId));
+  if(employee)employee.crm_profile_id=profile_id;
+  if($('avitoHistoryProgress'))$('avitoHistoryProgress').textContent=(result.message||'Аккаунт Avito закреплён.')+' Распределено звонков: '+reassigned+'.';
+  await loadAvito();
+  alert((result.message||'Аккаунт Avito закреплён.')+' Распределено звонков из истории: '+reassigned+'.'+(result.remaining_count?' Необработанные записи остались: '+result.remaining_count+'.':'')+(result.preserved_manual_count?' Ручные назначения сохранены: '+result.preserved_manual_count+'.':''));
+ }catch(e){alert(e.message||'Не удалось закрепить аккаунт Avito.');}
+ finally{if(btn){btn.disabled=false;btn.textContent='Назначить аккаунт';}}
+}
+
 async function saveAvitoEmployeeMapping(){
  if(!avitoEmployees.length){alert('Сначала загрузите сотрудников Avito.');return;}
  const mappings=avitoEmployees.map(e=>({employee_id:e.employee_id,profile_id:$('avitoMap_'+e.employee_id)?.value||''}));

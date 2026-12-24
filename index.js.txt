@@ -2209,7 +2209,7 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
         unmapped.add(resolvedEmployeeId);
         progress.unmapped_employee_ids = [...unmapped];
       }
-      const oldManual = existing?.owner_id && existing?.assignment_source !== "avito_stats_daily";
+      const oldManual = existing?.owner_id && !["avito_stats_daily", "avito_employee_mapping"].includes(existing?.assignment_source);
       const manualAd = itemId == null ? null : manualAdMap[String(itemId)];
       const manualAdOwner = manualAd && Date.parse(callTime) >= Date.parse(manualAd.valid_from || "9999-12-31T00:00:00.000Z")
         ? String(manualAd.profile_id || "") : "";
@@ -2481,6 +2481,85 @@ async function avitoEmployeeMapSave(sql, profile, input) {
     details: "Сохранено сопоставлений сотрудников Avito с профилями CRM: " + Object.keys(mapping).length
   });
   return { ok: true, mapped_count: Object.keys(mapping).length, reassigned_count: reassigned, remaining_count: remaining, message: "Сопоставление сохранено. Назначено звонков из уже загруженной истории: " + reassigned + "." };
+}
+
+async function avitoEmployeeAssign(sql, profile, input) {
+  if (!isLeader(profile)) throw httpError("Назначать аккаунты сотрудников Avito может только руководитель или БОСС.", 403);
+  const stateId = "corporate_calltracking";
+  const state = await getDoc(sql, "avito_view_state", stateId) || { id: stateId };
+  const employeeId = String(input.employee_id || "");
+  const profileId = String(input.profile_id || "");
+  if (!/^\d+$/.test(employeeId)) throw httpError("Некорректный ID сотрудника Avito.", 400);
+  const roster = Array.isArray(state.avito_employees) ? state.avito_employees : [];
+  const knownIds = new Set([
+    ...roster.map(employee => String(employee.employee_id)),
+    ...(Array.isArray(state.avito_unknown_employee_ids) ? state.avito_unknown_employee_ids.map(String) : [])
+  ]);
+  if (!knownIds.has(employeeId)) throw httpError("Сначала загрузите список сотрудников Avito. Этот ID не найден.", 404);
+  const mapping = { ...(state.employee_profile_map || {}) };
+  if (profileId) {
+    const profiles = await getCollection(sql, "profiles");
+    const target = profiles.find(p => String(p.id) === profileId && p.is_active !== false);
+    if (!target || !["manager","sales","agent","boss","admin"].includes(target.role)) {
+      throw httpError("Выберите действующего сотрудника CRM.", 400);
+    }
+    const duplicate = Object.entries(mapping).find(([id, mappedProfile]) => id !== employeeId && String(mappedProfile) === profileId);
+    if (duplicate) throw httpError("Этот профиль CRM уже закреплён за другим аккаунтом Avito. Сначала снимите прежнее назначение.", 409);
+    mapping[employeeId] = profileId;
+  } else {
+    delete mapping[employeeId];
+  }
+  const now = new Date().toISOString();
+  await putDoc(sql, "avito_view_state", stateId, {
+    ...state, id: stateId, employee_profile_map: mapping,
+    employee_profile_map_updated_at: now
+  });
+
+  let reassigned = 0, remaining = 0, preservedManual = 0;
+  const calls = await getCollection(sql, "avito_calls");
+  for (const call of calls) {
+    if (String(call.avito_employee_id || "") !== employeeId) continue;
+    const source = String(call.assignment_source || "");
+    const isManual = !!call.owner_id && !["avito_stats_daily", "avito_employee_mapping"].includes(source);
+    if (isManual) { preservedManual++; continue; }
+    if (!profileId) {
+      if (call.owner_id && ["avito_stats_daily", "avito_employee_mapping"].includes(source)) {
+        if (reassigned >= 100) { remaining++; continue; }
+        await putDoc(sql, "avito_calls", call.id, {
+          ...call, owner_id: null, unassigned: true,
+          assignment_source: "avito_employee_mapping_removed",
+          assignment_confidence: "unresolved", updated_at: now
+        });
+        reassigned++;
+      }
+      continue;
+    }
+    if (String(call.owner_id || "") === profileId && !call.unassigned) continue;
+    if (reassigned >= 100) { remaining++; continue; }
+    await putDoc(sql, "avito_calls", call.id, {
+      ...call, owner_id: profileId, unassigned: false,
+      assignment_source: "avito_employee_mapping",
+      assignment_confidence: "employee_account",
+      updated_at: now
+    });
+    reassigned++;
+  }
+  await addRecord(sql, "audit_log", {
+    entity_type: "avito_employee_mapping", entity_id: employeeId,
+    action: profileId ? "assign" : "unassign", actor_id: profile.id,
+    actor_role: profile.role, occurred_at: now,
+    details: profileId
+      ? "Аккаунт Avito employeeId " + employeeId + " закреплён за профилем CRM " + profileId + ". Перераспределено звонков: " + reassigned + "."
+      : "С аккаунта Avito employeeId " + employeeId + " снято назначение. Снято автоматических назначений звонков: " + reassigned + "."
+  });
+  return {
+    ok: true, employee_id: employeeId, profile_id: profileId || null,
+    reassigned_count: reassigned, remaining_count: remaining,
+    preserved_manual_count: preservedManual,
+    message: profileId
+      ? "Аккаунт Avito закреплён за сотрудником CRM. Новые звонки будут автоматически назначаться ему."
+      : "Назначение аккаунта Avito снято. Звонки без другого назначения останутся нераспределёнными."
+  };
 }
 
 async function avitoApiDiagnostics(sql, profile) {
@@ -3077,6 +3156,7 @@ export async function handler(event) {
     if (input.op === "avito_api_diagnostics") return response(200, await avitoApiDiagnostics(sql, profile), event);
     if (input.op === "avito_employees_get") return response(200, await avitoEmployeesGet(sql, profile), event);
     if (input.op === "avito_employee_map_save") return response(200, await avitoEmployeeMapSave(sql, profile, input), event);
+    if (input.op === "avito_employee_assign") return response(200, await avitoEmployeeAssign(sql, profile, input), event);
     if (input.op === "avito_settings_get") return response(200, await avitoSettingsGet(sql, profile), event);
     if (input.op === "avito_settings_save") return response(200, await avitoSettingsSave(sql, profile, input), event);
     if (input.op === "avito_calltracking_check") return response(200, await avitoCallTrackingRun(sql, profile, input, "check"), event);
