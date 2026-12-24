@@ -2610,9 +2610,11 @@ async function avitoEmployeeAssign(sql, profile, input) {
   let reassigned = 0, remaining = 0, preservedManual = 0;
   const calls = await getCollection(sql, "avito_calls");
   for (const call of calls) {
-    if (String(call.avito_employee_id || "") !== employeeId) continue;
+    const phoneMatch = avitoEmployeeIdBySellerPhone(state, call.seller_phone || call.sellerPhone || "");
+    const callEmployeeId = String(call.avito_employee_id || phoneMatch.employee_id || "");
+    if (callEmployeeId !== employeeId) continue;
     const source = String(call.assignment_source || "");
-    const isManual = !!call.owner_id && !["avito_stats_daily", "avito_employee_mapping"].includes(source);
+    const isManual = !!call.owner_id && !["avito_stats_daily", "avito_employee_mapping", "calltracking_seller_phone", "avito_employee_identity_conflict"].includes(source);
     if (isManual) { preservedManual++; continue; }
     if (!profileId) {
       if (call.owner_id && ["avito_stats_daily", "avito_employee_mapping"].includes(source)) {
