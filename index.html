@@ -960,7 +960,7 @@ function renderAvitoEmployeeMapping(){
  const host=$('avitoEmployeeMapping');if(!host)return;
  if(!avitoEmployees.length){host.innerHTML='<p class="muted">Список сотрудников Avito ещё не загружен.</p>';return;}
  const options='<option value="">Не сопоставлен</option>'+avitoEmployeeProfiles.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · '+esc(roleLabel(p.role))+(p.email?' · '+esc(p.email):'')+'</option>').join('');
- host.innerHTML=avitoEmployees.map(e=>'<div class="avito-account"><strong>'+esc(e.name||('Сотрудник Avito '+e.employee_id))+'</strong><div class="muted">Avito ID: '+esc(e.employee_id)+(e.email?' · '+esc(e.email):'')+(e.phones?.length?' · '+esc(e.phones.join(', ')):'')+'</div><label>Профиль CRM</label><select id="avitoMap_'+esc(e.employee_id)+'">'+options+'</select></div>').join('');
+ host.innerHTML=avitoEmployees.map(e=>'<div class="avito-account"><strong>'+esc(e.name||('Сотрудник Avito '+e.employee_id))+'</strong><div class="muted">Avito ID: '+esc(e.employee_id)+(e.is_unlisted?' · ID получен из статистики, отсутствует в списке сотрудников Avito':'')+(e.email?' · '+esc(e.email):'')+(e.phones?.length?' · '+esc(e.phones.join(', ')):'')+'</div><label>Профиль CRM</label><select id="avitoMap_'+esc(e.employee_id)+'">'+options+'</select></div>').join('');
  for(const e of avitoEmployees){const el=$('avitoMap_'+e.employee_id);if(el)el.value=e.crm_profile_id||'';}
 }
 async function saveAvitoEmployeeMapping(){
