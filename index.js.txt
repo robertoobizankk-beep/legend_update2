@@ -2216,8 +2216,8 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
       let ownerId = oldManual ? existing.owner_id : (manualAdOwner || resolvedOwnerId || existing?.owner_id || null);
       let assignmentSource = oldManual ? (existing.assignment_source || "manual") : (manualAdOwner ? "manual_ad_mapping" : (resolvedOwnerId ? "avito_stats_daily" : (existing?.assignment_source || null)));
       const assignmentConfidence = oldManual
-        ? (existing.assignment_confidence || "manual")
-        : (manualAdOwner ? "manual" : (resolvedOwnerId ? "daily_stats" : (existing.assignment_confidence || "unresolved")));
+        ? (existing?.assignment_confidence || "manual")
+        : (manualAdOwner ? "manual" : (resolvedOwnerId ? "daily_stats" : (existing?.assignment_confidence || "unresolved")));
       if (resolvedOwnerId && !oldManual && !manualAdOwner) mappingBatch++;
       const record = {
         ...(existing || {}),
