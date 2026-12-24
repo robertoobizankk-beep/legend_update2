@@ -1127,9 +1127,15 @@ async function avitoCallsClear(sql, profile) {
   if (Number.isFinite(lockUntil) && lockUntil > Date.now()) {
     throw httpError("Сейчас выполняется синхронизация звонков. Дождитесь её завершения и повторите очистку.", 409);
   }
-  const calls = await getCollection(sql, "avito_calls");
-  for (const call of calls) await deleteDoc(sql, "avito_calls", call.id);
-  const nextState = { ...state, updated_at: new Date().toISOString(), sync_lock_owner: null, sync_lock_until: null };
+
+  // Delete all imported calls with one database statement. Per-row DELETE requests
+  // caused gateway timeouts when the CRM contained a large call history.
+  const countRows = await sql`SELECT COUNT(*) AS count FROM docs WHERE col = ${"avito_calls"}`;
+  const deleted = Number(countRows?.[0]?.[0]?.count || 0);
+  await sql`DELETE FROM docs WHERE col = ${"avito_calls"}`;
+
+  const now = new Date().toISOString();
+  const nextState = { ...state, updated_at: now, sync_lock_owner: null, sync_lock_until: null };
   delete nextState.sync_progress;
   delete nextState.last_sync_at;
   delete nextState.last_sync_completed_at;
@@ -1139,12 +1145,11 @@ async function avitoCallsClear(sql, profile) {
   await putDoc(sql, "avito_view_state", stateId, nextState);
   await addRecord(sql, "audit_log", {
     entity_type: "avito_calltracking", entity_id: stateId, action: "clear_calls",
-    actor_id: profile.id, actor_role: profile.role, occurred_at: new Date().toISOString(),
-    details: "Удалено загруженных звонков Avito: " + calls.length
+    actor_id: profile.id, actor_role: profile.role, occurred_at: now,
+    details: "Удалено загруженных звонков Avito: " + deleted
   });
-  return { ok: true, deleted: calls.length, message: "Загруженные звонки очищены. Сотрудники, сопоставления и настройки Avito сохранены." };
+  return { ok: true, deleted, message: "Загруженные звонки очищены. Сотрудники, сопоставления и настройки Avito сохранены." };
 }
-
 async function avitoAccountSave(sql,profile,input) {
  const label=String(input.label||"").trim().slice(0,100),username=String(input.username||"").trim().slice(0,160);
  if(!label)throw httpError("Укажите название аккаунта Авито.",400);
