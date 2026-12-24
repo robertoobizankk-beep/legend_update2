@@ -2191,10 +2191,10 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
           }
         } else {
           const detail = describeAvitoError(statsApiError || statsData?.message || statsData || statsRaw);
-          statsError = "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + (detail ? ". Ответ Avito: " + detail.slice(0, 260) : ". Avito не передало описание ошибки") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
+          statsError = "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + (detail ? ". Ответ Avito: " + detail.slice(0, 260) : ". Avito не передало описание ошибки") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации."; 
         }
       } catch (error) {
-        statsError = "Не удалось получить дневную статистику сотрудников Avito: " + String(error?.message || error).slice(0, 180) + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
+        statsError = "Не удалось получить дневную статистику сотрудников Avito: " + String(error?.message || error).slice(0, 180) + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации."; 
       }
     } else if (!accountId && !statsError) {
       statsError = "Не удалось определить корпоративный аккаунт для статистики сотрудников Avito.";
