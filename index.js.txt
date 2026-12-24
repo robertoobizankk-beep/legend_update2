@@ -2104,19 +2104,30 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
   const dayEmployeeMap = new Map();
   let statsError = "";
   let accountId = String(state.avito_account_id || "");
-  if (!accountId) {
-    try {
-      const selfResponse = await fetch("https://api.avito.ru/core/v1/accounts/self", {
-        headers: { "Authorization": "Bearer " + accessToken, "Accept": "application/json" },
-        signal: AbortSignal.timeout(15000)
-      });
-      if (selfResponse.ok) {
-        const selfData = await selfResponse.json();
-        accountId = String(selfData?.id || "");
-      } else statsError = "Не удалось получить ID корпоративного аккаунта для статистики сотрудников (HTTP " + selfResponse.status + ").";
-    } catch { statsError = "Не удалось получить ID корпоративного аккаунта для статистики сотрудников."; }
+  let accountCheckWarning = "";
+  // Всегда сверяем сохранённый ID с аккаунтом, который реально видит текущий токен.
+  try {
+    const selfResponse = await fetch("https://api.avito.ru/core/v1/accounts/self", {
+      headers: { "Authorization": "Bearer " + accessToken, "Accept": "application/json" },
+      signal: AbortSignal.timeout(15000)
+    });
+    const selfRaw = await selfResponse.text();
+    let selfData = null;
+    try { selfData = selfRaw ? JSON.parse(selfRaw) : null; } catch {}
+    if (selfResponse.ok && selfData?.id) {
+      const actualAccountId = String(selfData.id);
+      if (accountId && accountId !== actualAccountId) {
+        accountCheckWarning = "Сохранённый ID аккаунта Avito (" + accountId + ") отличался от текущего (" + actualAccountId + "); CRM автоматически использовала текущий ID.";
+      }
+      accountId = actualAccountId;
+    } else {
+      const detail = describeAvitoError(selfData?.error || selfData?.message || selfData || selfRaw);
+      accountCheckWarning = "Не удалось подтвердить аккаунт через accounts/self (HTTP " + selfResponse.status + ")" + (detail ? ": " + detail.slice(0, 220) : "") + ".";
+    }
+  } catch (error) {
+    accountCheckWarning = "Не удалось проверить accounts/self: " + String(error?.message || error).slice(0, 180) + ".";
   }
-  if (!accountId && !statsError) statsError = "Avito не вернул ID корпоративного аккаунта.";
+  if (!accountId && !statsError) statsError = accountCheckWarning || "Avito не вернул ID корпоративного аккаунта.";
   const crmEmployeeMap = state.employee_profile_map || {};
   const manualAdMap = state.item_owner_map_v2 || {};
   if (!Object.keys(crmEmployeeMap).length && !statsError) statsError = "Сотрудники Avito пока не сопоставлены с профилями CRM. Звонки сохранены; после настройки сопоставления их можно распределить автоматически.";
@@ -2179,10 +2190,11 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
             }
           }
         } else {
-          statsError = "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
+          const detail = describeAvitoError(statsApiError || statsData?.message || statsData || statsRaw);
+          statsError = "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + (detail ? ". Ответ Avito: " + detail.slice(0, 260) : ". Avito не передало описание ошибки") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
         }
-      } catch {
-        statsError = "Не удалось получить дневную статистику сотрудников Avito. Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
+      } catch (error) {
+        statsError = "Не удалось получить дневную статистику сотрудников Avito: " + String(error?.message || error).slice(0, 180) + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации.";
       }
     } else if (!accountId && !statsError) {
       statsError = "Не удалось определить корпоративный аккаунт для статистики сотрудников Avito.";
