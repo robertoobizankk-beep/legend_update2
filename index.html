@@ -321,31 +321,33 @@ th,td{padding:10px 9px}
 @media(max-width:520px){.lead-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.lead-tabs button{width:100%}.lead-task-current{display:block}.lead-task-current p{margin-top:10px}}
 </style>
 <style id="avito-calls-window-ui">
+/* Встроенный журнал звонков LEGENDIZ — графитовая палитра CRM */
 #tab-avito .avito-calls-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
-#tab-avito .avito-calls-total{display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border-radius:999px;background:#f1eee9;color:#62584f;font-size:12px;font-weight:800;white-space:nowrap}
-#tab-avito .avito-clear-btn{border-color:#e4b7b7;background:#fff7f7;color:#a52d2d}
-#tab-avito .avito-clear-btn:hover{background:#ffeded}
-#overlay .modal.avito-calls-modal{width:min(1220px,96vw);max-width:1220px;max-height:calc(100vh - 40px);padding:22px;display:flex;flex-direction:column;overflow:hidden;background:#f7f5f2;box-shadow:0 28px 90px rgba(0,0,0,.28);animation:avitoModalIn .22s cubic-bezier(.2,.8,.2,1)}
-.avito-calls-modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:14px;border-bottom:1px solid #e6e0d9}
-.avito-calls-modal-head h2{font-size:23px;letter-spacing:-.03em;margin:2px 0 5px;color:#211d19}
-.avito-calls-modal-head p{margin:0;color:#77716a}
-.avito-calls-modal-head .avito-eyebrow{font-size:10px;font-weight:850;letter-spacing:.16em;color:#a56d49}
-.avito-modal-close{flex:0 0 38px;width:38px;height:38px;padding:0;border-radius:50%;font-size:25px;line-height:1;background:#fff;border-color:#e5dfd8;color:#62584f}
-.avito-calls-filters{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:14px 0}
-.avito-calls-filters select{width:auto;min-width:150px;max-width:220px;background:#fff;color:#211d19}
-.avito-calls-filters input{flex:1 1 260px;min-width:180px;background:#fff;color:#211d19}
-.avito-calls-scroll{min-height:180px;max-height:calc(100vh - 265px);overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;border:1px solid #e6e0d9;border-radius:12px;background:#fff}
-.avito-window-table{width:100%;min-width:850px;border-collapse:separate;border-spacing:0;color:#211d19}
-.avito-window-table thead th{position:sticky;top:0;z-index:2;background:#f1eee9!important;color:#6f675f!important;box-shadow:0 1px 0 #e6e0d9}
-.avito-window-table tbody tr{transition:background .16s ease}
-.avito-window-table tbody tr:hover td{background:#f8f5f0!important}
-.avito-window-table td{background:#fff;color:#211d19!important}
-.avito-window-table td strong{color:#211d19}
-.avito-window-table .avito-call-done{font-size:11px;color:#4f8064;font-weight:700;white-space:nowrap}
-.avito-calls-modal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:14px}
-#overlay:has(.avito-calls-modal){align-items:center;padding:20px;backdrop-filter:blur(5px)}
-@keyframes avitoModalIn{from{opacity:0;transform:translateY(12px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
-@media(max-width:700px){#overlay .modal.avito-calls-modal{width:100%;max-height:calc(100vh - 20px);padding:14px;border-radius:14px}.avito-calls-scroll{max-height:calc(100vh - 300px)}.avito-calls-filters select{flex:1 1 130px;max-width:none}.avito-calls-modal-foot{align-items:flex-start;flex-direction:column}}
+#tab-avito .avito-calls-total{display:inline-flex;align-items:center;justify-content:center;padding:7px 11px;border:1px solid #414a54;border-radius:999px;background:#303840;color:#d8b18b;font-size:12px;font-weight:800;white-space:nowrap}
+#tab-avito .avito-clear-btn{border:1px solid #704747!important;background:#3a292c!important;color:#f0b5b5!important}
+#tab-avito .avito-clear-btn:hover{background:#4a3034!important}
+#tab-avito .avito-journal{background:#242a30!important;color:#e8e5df!important;border-color:#363e46!important}
+#tab-avito .avito-journal .avito-section-heading h2{color:#f0ede8!important}
+#tab-avito .avito-journal .avito-section-heading p,
+#tab-avito .avito-journal .muted{color:#a7afb7!important}
+#tab-avito .avito-calls-filters{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:13px 0}
+#tab-avito .avito-calls-filters select{width:auto;min-width:155px;max-width:230px;background:#2b323a!important;color:#eeeae4!important;border:1px solid #46515c!important}
+#tab-avito .avito-calls-filters input{flex:1 1 260px;min-width:190px;background:#2b323a!important;color:#eeeae4!important;border:1px solid #46515c!important}
+#tab-avito .avito-calls-filters input::placeholder{color:#89939d}
+#tab-avito .avito-calls-filters select:focus,
+#tab-avito .avito-calls-filters input:focus{outline:2px solid rgba(196,154,112,.25);border-color:#c49a70!important}
+#tab-avito .avito-calls-scroll{height:clamp(300px,52vh,610px);min-height:260px;overflow:auto;overscroll-behavior:contain;border:1px solid #3b444e;border-radius:11px;background:#20262c}
+#tab-avito .avito-window-table{width:100%;min-width:850px;border-collapse:separate;border-spacing:0;color:#e8e5df!important}
+#tab-avito .avito-window-table thead th{position:sticky;top:0;z-index:2;background:#303840!important;color:#c5cbd1!important;border-bottom:1px solid #46515c!important;box-shadow:0 1px 0 #46515c}
+#tab-avito .avito-window-table td{background:#242a30!important;color:#e8e5df!important;border-bottom:1px solid #343d46!important}
+#tab-avito .avito-window-table tbody tr:hover td{background:#2c343c!important}
+#tab-avito .avito-window-table td strong{color:#f4f0e9!important}
+#tab-avito .avito-window-table a{color:#d5ad84!important}
+#tab-avito .avito-window-table .avito-call-done{font-size:11px;color:#9bc9aa;font-weight:700;white-space:nowrap}
+#tab-avito .avito-window-table .avito-call-missed td{background:rgba(160,55,55,.13)!important}
+#tab-avito .avito-window-table .avito-call-answered td{background:rgba(42,125,83,.10)!important}
+#tab-avito .avito-calls-modal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:11px}
+@media(max-width:700px){#tab-avito .avito-calls-filters select{flex:1 1 130px;max-width:none}#tab-avito .avito-calls-scroll{height:55vh;min-height:260px}}
 </style></head>
 <body>
 <div id="login" class="login"><h1>Легендиз CRM</h1><p class="muted">Вход для сотрудников отдела продаж</p><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="name@company.ru"><label>Пароль</label><input id="password" type="password" autocomplete="current-password"><div class="actions"><button class="primary" id="loginBtn" onclick="signIn()">Войти</button></div><p id="loginMsg" class="muted"></p><div id="bootstrapBox" class="hidden" style="border-top:1px solid var(--line);margin-top:18px;padding-top:14px"><h2>Первичная настройка CRM</h2><p class="subtle">Создайте первую учётную запись руководителя. Ключ первичной настройки задаётся отдельно в настройках Cloud Function и не хранится в этом файле.</p><label>Имя руководителя</label><input id="setupName" value="Расина" autocomplete="name"><label>Email руководителя</label><input id="setupEmail" type="email" value="rasinalegendiz@legend.ru" autocomplete="email"><label>Новый пароль (не менее 10 символов)</label><input id="setupPassword" type="password" autocomplete="new-password"><label>Ключ первичной настройки</label><input id="setupSecret" type="password" autocomplete="off"><div class="actions"><button class="primary" onclick="bootstrapAdmin()">Создать учётную запись руководителя</button></div><p id="setupMsg" class="muted"></p></div></div>
@@ -413,9 +415,16 @@ th,td{padding:10px 9px}
 <div class="muted" id="avitoMessengerStatus" style="margin-top:10px">Нажмите «Обновить», чтобы загрузить переписки.</div>
 </section>
 <div class="avito-stats" id="avitoStats"></div>
-<section class="avito-section avito-journal">
-<div class="avito-section-heading"><div><h2>Загруженные звонки</h2><p>Все звонки, полученные из корпоративного Avito. Откройте список, чтобы просматривать и фильтровать записи.</p></div><div class="avito-calls-toolbar"><span class="avito-calls-total" id="avitoCallsTotal">0 звонков</span><button class="primary" onclick="openAvitoCallsWindow()">Показать загруженные звонки</button><button id="avitoCallsClearBtn" class="avito-clear-btn hidden" onclick="clearAvitoCalls()">Очистить звонки</button></div></div>
-<div class="muted" id="avitoCallsHint">Звонки появятся после синхронизации с Avito.</div>
+<section class="avito-section avito-journal" id="avitoCallsSection">
+<div class="avito-section-heading"><div><h2>Журнал звонков</h2><p>Все звонки из корпоративного Avito. Список открыт постоянно — используйте фильтры для быстрого поиска.</p></div><div class="avito-calls-toolbar"><span class="avito-calls-total" id="avitoCallsTotal">0 звонков</span><button id="avitoCallsClearBtn" class="avito-clear-btn hidden" onclick="clearAvitoCalls()">Очистить историю</button></div></div>
+<div class="avito-calls-filters">
+<select id="avitoWindowEmployee" class="hidden" onchange="renderAvitoCallWindow()"><option value="">Все сотрудники</option></select>
+<select id="avitoWindowStatus" onchange="renderAvitoCallWindow()"><option value="">Все звонки</option><option value="missed">Пропущенные</option><option value="answered">Отвеченные</option><option value="unassigned">Без ответственного</option><option value="new">Без заявки</option></select>
+<input id="avitoWindowSearch" placeholder="Поиск по телефону, объявлению или сотруднику" oninput="renderAvitoCallWindow()">
+<span id="avitoWindowCount" class="avito-calls-total"></span>
+</div>
+<div class="avito-calls-scroll"><table class="avito-table avito-window-table"><thead><tr><th>Дата и время</th><th>Телефон клиента</th><th>Объявление</th><th>Ответственный</th><th>Результат</th><th>Повторы</th><th>Действие</th></tr></thead><tbody id="avitoWindowRows"><tr><td colspan="7"><div class="empty">Звонки появятся после синхронизации с Avito.</div></td></tr></tbody></table></div>
+<div class="avito-calls-modal-foot"><span class="muted" id="avitoCallsHint">Данные обновляются после синхронизации Avito.</span></div>
 </section>
 <section class="avito-section avito-account-section"><div class="avito-section-heading"><div><h2>Служебные записи аккаунтов</h2><p>Старые тестовые записи CRM. Они не подключают Авито и не влияют на получение звонков.</p></div></div><div id="avitoAccounts" class="avito-account-list"></div></section>
 <details class="avito-technical-details"><summary>Техническая информация о подключении</summary><p>Корпоративные ключи Авито задаются администратором в переменных окружения Cloud Function: <b>AVITO_CLIENT_ID</b> и <b>AVITO_CLIENT_SECRET</b>. В интерфейсе CRM секреты не вводятся и не хранятся.</p></details>
@@ -1071,14 +1080,12 @@ function renderAvito(){
  if($('avitoCallsTotal'))$('avitoCallsTotal').textContent=calls.length+' '+(calls.length===1?'звонок':(calls.length>=2&&calls.length<=4?'звонка':'звонков'));
  if($('avitoCallsHint'))$('avitoCallsHint').textContent=calls.length?'Необработанных звонков: '+activeCalls.length+'. Всего загружено: '+calls.length+'.':'Загруженных звонков пока нет.';
  $('avitoAccounts').innerHTML=accounts.length?accounts.map(a=>'<div class="avito-account"><strong>'+esc(a.label)+'</strong><div class="muted">'+esc(a.owner_name)+(a.username?' · '+esc(a.username):'')+'</div><div class="muted">Статус: '+(a.status==='connected'?'Подключён':a.status==='disconnected'?'Отключён':'Ожидает авторизации')+'</div><div class="avito-account-actions"><button onclick="openAvitoAccount(\''+esc(a.id)+'\')">Изменить</button>'+(leader&&a.is_active?'<button onclick="disconnectAvitoAccount(\''+esc(a.id)+'\')">Отключить</button>':'')+(leader?'<button class="danger" onclick="deleteAvitoAccount(\''+esc(a.id)+'\')">Удалить</button>':'')+'</div></div>').join(''):'<p class="muted">Аккаунты пока не добавлены.</p>';
- if(!$('overlay').classList.contains('hidden')&&$('modal').classList.contains('avito-calls-modal'))renderAvitoCallWindow();
-}
-function openAvitoCallsWindow(){
- $('modal').classList.add('avito-calls-modal');
- const employeeOptions=avitoData.can_view_all?'<select id="avitoWindowEmployee" onchange="renderAvitoCallWindow()"><option value="">Все сотрудники</option>'+(avitoData.employees||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('')+'</select>':'';
- $('modal').innerHTML='<div class="avito-calls-modal-head"><div><div class="avito-eyebrow">CALLTRACKING / AVITO</div><h2>Загруженные звонки</h2><p class="muted">Полный список входящих звонков. Прокручивайте список внутри окна — шапка таблицы останется на месте.</p></div><button class="avito-modal-close" onclick="closeModal()" aria-label="Закрыть">×</button></div><div class="avito-calls-filters">'+employeeOptions+'<select id="avitoWindowStatus" onchange="renderAvitoCallWindow()"><option value="">Все звонки</option><option value="missed">Пропущенные</option><option value="answered">Отвеченные</option><option value="unassigned">Без ответственного</option><option value="new">Без заявки</option></select><input id="avitoWindowSearch" placeholder="Поиск по телефону, объявлению или сотруднику" oninput="renderAvitoCallWindow()"><span id="avitoWindowCount" class="avito-calls-total"></span></div><div class="avito-calls-scroll"><table class="avito-table avito-window-table"><thead><tr><th>Дата и время</th><th>Телефон клиента</th><th>Объявление</th><th>Ответственный</th><th>Результат</th><th>Повторы</th><th>Действие</th></tr></thead><tbody id="avitoWindowRows"></tbody></table></div><div class="avito-calls-modal-foot"><span class="muted">Данные обновляются после синхронизации Avito.</span><button onclick="closeModal()">Закрыть</button></div>';
- $('overlay').classList.remove('hidden');
- requestAnimationFrame(()=>renderAvitoCallWindow());
+ const employeeFilter=$('avitoWindowEmployee');
+ if(employeeFilter){
+  employeeFilter.classList.toggle('hidden',!leader);
+  employeeFilter.innerHTML='<option value="">Все сотрудники</option>'+(leader?(avitoData.employees||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join(''):'');
+ }
+ renderAvitoCallWindow();
 }
 function renderAvitoCallWindow(){
  const body=$('avitoWindowRows');if(!body)return;
@@ -1104,7 +1111,6 @@ async function clearAvitoCalls(){
  const btn=$('avitoCallsClearBtn');if(btn){btn.disabled=true;btn.textContent='Очищаем…';}
  try{
   const result=await ydbCall({op:'avito_calls_clear'});
-  closeModal();
   await loadAvito();
   alert(result.message+' Удалено: '+(result.deleted||0)+'.');
  }catch(e){alert(e.message||'Не удалось очистить звонки.');}
