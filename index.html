@@ -349,26 +349,26 @@ th,td{padding:10px 9px}
 #tab-avito .avito-calls-modal-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:11px}
 @media(max-width:700px){#tab-avito .avito-calls-filters select{flex:1 1 130px;max-width:none}#tab-avito .avito-calls-scroll{height:55vh;min-height:260px}}
 </style>
-<style id="avm-fullscreen-clear-fix">
-/* Full-screen messenger: no nested scroll panels; the conversation uses the full viewport. */
-#overlay.overlay:has(#modal.avm-modal){padding:0!important;align-items:stretch!important;justify-content:stretch!important;overflow:hidden!important;background:rgba(5,8,11,.88)!important}
-#overlay #modal.avm-modal{width:100vw!important;max-width:none!important;height:100dvh!important;max-height:100dvh!important;min-height:100dvh!important;margin:0!important;border:0!important;border-radius:0!important;padding:clamp(16px,2.4vw,32px)!important;overflow-y:auto!important;overflow-x:hidden!important;display:flex;flex-direction:column;gap:14px}
-#modal.avm-modal .avm-chat-list{max-height:none!important;overflow:visible!important;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-content:start;gap:10px}
-#modal.avm-modal .avm-messages{max-height:none!important;overflow:visible!important;flex:0 0 auto;gap:12px;padding:18px;background:#1c2228;border:1px solid #39434d}
-#modal.avm-modal .avm-message{max-width:min(78%,900px);padding:13px 16px;font-size:14px;line-height:1.55}
-#modal.avm-modal .avm-compose{margin-top:auto;position:sticky;bottom:0;padding:14px 0 0;background:linear-gradient(180deg,rgba(21,27,33,0),#151b21 18%)}
-#modal.avm-modal .avm-compose textarea{min-height:105px;resize:vertical}
-#modal.avm-modal .avito-section-heading{align-items:center;gap:18px}
-#modal.avm-modal .avito-section-heading h2{font-size:clamp(21px,2.4vw,30px);margin:0 0 5px}
-#modal.avm-modal .avm-toolbar{gap:10px}
-#modal.avm-modal .avm-toolbar input,#modal.avm-modal .avm-toolbar select{max-width:320px;flex:1 1 220px}
-#modal.avm-modal .avm-chat{min-height:100px;padding:16px;background:#222a32;border-color:#3a444e}
-#modal.avm-modal .avm-chat-title{font-size:15px}
-#modal.avm-modal .avm-chat-preview{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-#modal.avm-modal .avm-message-delete{display:inline-flex;margin:7px 0 0 8px;padding:3px 8px;font-size:11px;border-radius:6px;border-color:#704747;background:#3a292c;color:#ffc1bd}
-#modal.avm-modal .avm-message-delete:hover{background:#543237}
-#avitoCallsClearStatus{font-size:12px;color:#d9b894;align-self:center;max-width:440px}
-@media(max-width:700px){#modal.avm-modal .avm-message{max-width:96%}#modal.avm-modal .avm-chat-list{grid-template-columns:1fr}#modal.avm-modal .avm-compose{position:static}}
+<style id="avm-compact-dialog">
+/* Компактное окно переписки: без растягивания на весь экран и без вложенных прокруток. */
+#overlay.overlay:has(#modal.avm-modal){align-items:center!important;justify-content:center!important;padding:18px 12px!important;overflow-y:auto!important;background:rgba(5,8,11,.78)!important}
+#overlay #modal.avm-modal{width:min(900px,calc(100vw - 28px))!important;max-width:900px!important;height:auto!important;min-height:0!important;max-height:calc(100dvh - 36px)!important;margin:auto!important;padding:18px!important;border:1px solid #394653!important;border-radius:14px!important;overflow-y:auto!important;overflow-x:hidden!important;display:flex;flex-direction:column;gap:12px}
+#modal.avm-modal .avito-section-heading{align-items:center;gap:14px}
+#modal.avm-modal .avito-section-heading h2{font-size:18px;margin:0 0 4px}
+#modal.avm-modal .avm-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#modal.avm-modal .avm-toolbar input,#modal.avm-modal .avm-toolbar select{max-width:260px;flex:1 1 180px}
+#modal.avm-modal .avm-chat-list{display:grid;grid-template-columns:1fr;gap:8px;max-height:none!important;overflow:visible!important}
+#modal.avm-modal .avm-chat{min-height:0;padding:12px;background:#222a32;border-color:#3a444e}
+#modal.avm-modal .avm-chat-title{font-size:14px}
+#modal.avm-modal .avm-chat-preview{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#modal.avm-modal .avm-messages{display:flex;flex-direction:column;gap:9px;max-height:none!important;overflow:visible!important;padding:12px;background:#1c2228;border:1px solid #39434d;border-radius:10px}
+#modal.avm-modal .avm-message{max-width:min(82%,760px);padding:10px 12px;font-size:13px;line-height:1.45}
+#modal.avm-modal .avm-message small{display:block;margin-top:5px}
+#modal.avm-modal .avm-compose{margin-top:0;position:static;padding-top:4px;background:transparent}
+#modal.avm-modal .avm-compose textarea{min-height:68px;max-height:120px;resize:vertical}
+#modal.avm-modal .avm-compose-actions{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#modal.avm-modal .avm-history-status{font-size:11px;color:#c5b18f;flex:1 1 100%}
+@media(max-width:700px){#overlay #modal.avm-modal{width:calc(100vw - 20px)!important;padding:13px!important;max-height:calc(100dvh - 24px)!important}#modal.avm-modal .avm-message{max-width:100%}#modal.avm-modal .avm-toolbar input,#modal.avm-modal .avm-toolbar select{max-width:none;flex-basis:100%}}
 </style>
 </head>
 <body>
@@ -460,7 +460,7 @@ let crmDb=null,session=null,profile=null,leads=[],activities=[],profiles=[],stag
 let avitoData={accounts:[],calls:[],employees:[],can_view_all:false,integration_ready:false};
 let avitoEmployees=[],avitoEmployeeProfiles=[];
 let avitoMessengerChats=[],avitoMessengerTemplates=[],avitoMessengerPersonalTemplates=[],avitoMessengerProfiles=[],avitoMessengerCurrentChat=null;
-let avmFullLoadPromise=null,avmFullLoadedAt=0,avmUnreadCheckPromise=null,avmUnreadCheckedAt=0,avmUnreadPollTimer=null;
+let avmFullLoadPromise=null,avmFullLoadedAt=0,avmUnreadCheckPromise=null,avmUnreadCheckedAt=0,avmUnreadPollTimer=null,avmMessagePollTimer=null,avmMessageSyncBusy=false;
 
 const YDB_API='https://functions.yandexcloud.net/d4e3r90g8c0i16s68v17';
 const SESSION_STORAGE_KEY='legendiz_crm_session_v1';
@@ -650,12 +650,14 @@ function subscribe(){
   if(ydbSyncTimer)clearInterval(ydbSyncTimer);
   if(avitoAutoTimer)clearInterval(avitoAutoTimer);
   if(avmUnreadPollTimer)clearInterval(avmUnreadPollTimer);
+  if(avmMessagePollTimer)clearInterval(avmMessagePollTimer);
   if(ydbVisibilityHandler)document.removeEventListener('visibilitychange',ydbVisibilityHandler);
   const syncVisible=()=>{
     if(ydbSyncTimer)clearInterval(ydbSyncTimer);
     if(avitoAutoTimer)clearInterval(avitoAutoTimer);
     if(avmUnreadPollTimer)clearInterval(avmUnreadPollTimer);
-    ydbSyncTimer=null;avitoAutoTimer=null;avmUnreadPollTimer=null;
+    if(avmMessagePollTimer)clearInterval(avmMessagePollTimer);
+    ydbSyncTimer=null;avitoAutoTimer=null;avmUnreadPollTimer=null;avmMessagePollTimer=null;
     if(document.visibilityState==='visible'){
       refreshAll();
       autoRefreshAvitoCalls();
@@ -663,6 +665,8 @@ function subscribe(){
       avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
       checkAvitoUnread();
       avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),30000);
+      autoSyncAvitoMessages();
+      avmMessagePollTimer=setInterval(()=>autoSyncAvitoMessages(),20000);
     }
   };
   ydbVisibilityHandler=syncVisible;
@@ -672,7 +676,9 @@ function subscribe(){
     autoRefreshAvitoCalls();
     avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
       checkAvitoUnread();
-      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),60000);
+      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),30000);
+      autoSyncAvitoMessages();
+      avmMessagePollTimer=setInterval(()=>autoSyncAvitoMessages(),20000);
   }
 }
 let testData={tests:[],attempts:[],managers:[]},testView="tests",testDraftQuestions=[];
@@ -2231,8 +2237,57 @@ function avmRenderChatList(filter='all',query=''){
 async function openAvitoMessengerList(filter='all'){
  await avmMarkInboxSeen();
  try{await loadAvitoMessenger(true)}catch(e){alert(e.message||e);return}
- avmOpenModal('<div class="avito-section-heading"><div><h2>Сообщения Avito</h2><p>Список переписок, закреплённых за сотрудниками.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-toolbar"><select id="avmListFilter" onchange="avmRenderChatList(this.value,$(\'avmListSearch\').value)"><option value="all">Все переписки</option><option value="unanswered">Требуют ответа</option><option value="answered">Уже отвеченные</option><option value="unassigned">Не распределено</option></select><input id="avmListSearch" placeholder="Поиск по клиенту или сообщению" oninput="avmRenderChatList($(\'avmListFilter\').value,this.value)"><button onclick="loadAvitoMessenger().then(()=>avmRenderChatList($(\'avmListFilter\').value,$(\'avmListSearch\').value))">Обновить</button></div><div id="avmChatList" class="avm-chat-list"></div>');
+ const historyActions=profile?.role==='boss'
+  ? '<button onclick="avmLoadFullHistory()">Загрузить историю</button><button class="danger" onclick="avmClearCrmHistory()">Очистить историю CRM</button>'
+  : '';
+ avmOpenModal('<div class="avito-section-heading"><div><h2>Сообщения Avito</h2><p>Переписки, закреплённые за сотрудниками. Новые сообщения синхронизируются автоматически.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-toolbar"><select id="avmListFilter" onchange="avmRenderChatList(this.value,$(\'avmListSearch\').value)"><option value="all">Все переписки</option><option value="unanswered">Требуют ответа</option><option value="answered">Уже отвеченные</option><option value="unassigned">Не распределено</option></select><input id="avmListSearch" placeholder="Поиск по клиенту или сообщению" oninput="avmRenderChatList($(\'avmListFilter\').value,this.value)"><button onclick="loadAvitoMessenger().then(()=>avmRenderChatList($(\'avmListFilter\').value,$(\'avmListSearch\').value))">Обновить</button>'+historyActions+'<span id="avmHistoryStatus" class="avm-history-status">Автосинхронизация новых сообщений включена · проверка каждые 20 секунд.</span></div><div id="avmChatList" class="avm-chat-list"></div>');
  $('avmListFilter').value=filter;avmRenderChatList(filter,'');
+}
+async function avmLoadFullHistory(){
+ const button=Array.from(document.querySelectorAll('#modal button')).find(b=>b.textContent.includes('Загрузить историю'));
+ const status=$('avmHistoryStatus');
+ if(button)button.disabled=true;
+ if(status)status.textContent='Загружаем историю переписок из Avito в CRM… Это может занять некоторое время.';
+ try{
+  const result=await ydbCall({op:'avito_messenger_sync_messages',full_history:true});
+  if(status)status.textContent='История загружена. Проверено чатов: '+Number(result.chats_checked||0)+'. Новых для CRM сообщений: '+Number(result.new_messages||0)+'. Автосинхронизация включена.';
+  if(avitoMessengerCurrentChat?.id)await openAvitoMessengerChat(avitoMessengerCurrentChat.id);
+  else {await loadAvitoMessenger(true);avmRenderChatList($('avmListFilter')?.value||'all',$('avmListSearch')?.value||'');}
+ }catch(e){if(status)status.textContent='Не удалось загрузить историю: '+(e.message||'ошибка');alert(e.message||e);}
+ finally{if(button&&button.isConnected)button.disabled=false;}
+}
+async function avmClearCrmHistory(){
+ if(profile?.role!=='boss')return;
+ if(!confirm('Очистить всю сохранённую историю переписок в LEGENDIZ CRM? Сообщения и переписки в Avito останутся без изменений. После очистки CRM начнёт сохранять только новые сообщения.'))return;
+ const button=Array.from(document.querySelectorAll('#modal button')).find(b=>b.textContent.includes('Очистить историю CRM'));
+ const status=$('avmHistoryStatus');
+ if(button)button.disabled=true;
+ if(status)status.textContent='Очищаем историю только в CRM…';
+ try{
+  const result=await ydbCall({op:'avito_messenger_clear_history'});
+  avitoMessengerCurrentChat=null;
+  if(status)status.textContent=result.message||'История CRM очищена. Новые сообщения будут загружаться автоматически.';
+  await loadAvitoMessenger(true);
+  avmRenderChatList($('avmListFilter')?.value||'all',$('avmListSearch')?.value||'');
+ }catch(e){if(status)status.textContent='Ошибка очистки: '+(e.message||'ошибка');alert(e.message||e);}
+ finally{if(button&&button.isConnected)button.disabled=false;}
+}
+async function autoSyncAvitoMessages(){
+ if(avmMessageSyncBusy||!profile||document.visibilityState!=='visible')return;
+ avmMessageSyncBusy=true;
+ try{
+  const result=await ydbCall({op:'avito_messenger_sync_messages'});
+  if(result?.new_messages>0){
+   if(avitoMessengerCurrentChat?.id&&(result.changed_chat_ids||[]).includes(String(avitoMessengerCurrentChat.id))){
+    await openAvitoMessengerChat(avitoMessengerCurrentChat.id);
+   }else if($('avmChatList')){
+    await loadAvitoMessenger(true);
+    avmRenderChatList($('avmListFilter')?.value||'all',$('avmListSearch')?.value||'');
+   }
+   checkAvitoUnread();
+  }
+ }catch(e){console.warn('Avito message auto sync:',e?.message||e);}
+ finally{avmMessageSyncBusy=false;}
 }
 async function openAvitoMessengerChat(chatId){
  try{
@@ -2240,7 +2295,7 @@ async function openAvitoMessengerChat(chatId){
   avitoMessengerCurrentChat={...result.chat,messages:result.messages||[]};
   await ydbCall({op:'avito_messenger_mark_read',chat_id:chatId}).catch(()=>{});
   const messages=avitoMessengerCurrentChat.messages;
-  const body=messages.length?messages.map(m=>{const messageId=String(m.id||m.message_id||m.messageId||'');const canDelete=!!messageId&&m.direction==='out'&&m.type!=='system'&&(()=>{const value=m.created||m.created_at||m.timestamp||0;const raw=Number(value);const stamp=Number.isFinite(raw)&&raw>0?(raw<1000000000000?raw*1000:raw):(Date.parse(String(value))||0);return stamp>0&&Date.now()-stamp<=3600000&&Date.now()>=stamp;})();return '<div class="avm-message '+(m.type==='system'?'system':m.direction==='out'?'out':'in')+'">'+esc(avmText(m)||'Сообщение без текстового содержимого')+'<small>'+(m.direction==='out'?'LEGENDIZ':m.type==='system'?'Система Avito':'Клиент')+' · '+avmDate(m.created||m.created_at)+'</small>'+(canDelete?'<button class="avm-message-delete" onclick="deleteAvitoMessengerMessage(\''+esc(chatId)+'\',\''+esc(messageId)+'\')">Удалить сообщение</button>':'')+'</div>';}).join(''):'<p class="muted">История сообщений пока пуста.</p>';
+  const body=messages.length?messages.map(m=>'<div class="avm-message '+(m.type==='system'?'system':m.direction==='out'?'out':'in')+'">'+esc(avmText(m)||'Сообщение без текстового содержимого')+'<small>'+(m.direction==='out'?'LEGENDIZ':m.type==='system'?'Система Avito':'Клиент')+' · '+avmDate(m.created||m.created_at)+'</small></div>').join(''):'<p class="muted">История сообщений пока пуста.</p>';
   const templateButtons=avmAllTemplates().map((t,i)=>'<button type="button" onclick="avmInsertTemplate('+i+')">'+(t.template_scope==='personal'?'★ ':'')+esc(t.title||('Шаблон '+(i+1)))+'</button>').join('');
   avmOpenModal('<div class="avito-section-heading"><div><h2>'+esc(result.chat.client_name||'Переписка Avito')+'</h2><p>'+esc(result.chat.title||'Объявление не определено')+' · '+esc(result.chat.item_id||'ID объявления неизвестен')+'</p></div><button onclick="openAvitoMessengerList(\'all\')">← К списку</button></div><div id="avmMessages" class="avm-messages">'+body+'</div><div class="avm-compose"><div class="avm-toolbar">'+templateButtons+'</div><textarea id="avmComposeText" maxlength="1000" placeholder="Напишите ответ клиенту…"></textarea><div class="avm-compose-actions"><span class="muted">До 1000 символов</span><button class="primary" onclick="sendAvitoMessengerMessage()">Отправить</button></div></div>');
  avmAddOwnerControl(chatId,result.chat.owner_id);const box=$('avmMessages');if(box)box.scrollTop=box.scrollHeight;
@@ -2263,15 +2318,6 @@ async function assignAvitoMessengerChat(chatId,ownerId){
  try{const r=await ydbCall({op:'avito_messenger_assign',chat_id:chatId,owner_id:ownerId});alert('Переписка назначена: '+r.owner_name+'.');await loadAvitoMessenger();}catch(e){alert(e.message||e)}
 }
 
-async function deleteAvitoMessengerMessage(chatId,messageId){
- if(!chatId||!messageId)return;
- if(!confirm('Удалить это отправленное сообщение? Avito заменит его отметкой «Сообщение удалено». Удаление доступно только в течение часа после отправки.'))return;
- try{
-  await ydbCall({op:'avito_messenger_delete_message',chat_id:chatId,message_id:messageId});
-  await openAvitoMessengerChat(chatId);
-  await loadAvitoMessenger(true);
- }catch(e){alert('Не удалось удалить сообщение. '+(e.message||''));}
-}
 async function sendAvitoMessengerMessage(){
  const field=$('avmComposeText'),text=String(field?.value||'').trim(),chat=avitoMessengerCurrentChat;
  if(!chat||!text)return alert('Введите текст сообщения.');
