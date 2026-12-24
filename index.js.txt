@@ -2291,7 +2291,7 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
         unmapped.add(resolvedEmployeeId);
         progress.unmapped_employee_ids = [...unmapped];
       }
-      const oldManual = existing?.owner_id && !["avito_stats_daily", "avito_employee_mapping"].includes(existing?.assignment_source);
+      const oldManual = existing?.owner_id && !["avito_stats_daily", "avito_employee_mapping", "calltracking_seller_phone", "avito_employee_identity_conflict"].includes(existing?.assignment_source);
       const manualAd = itemId == null ? null : manualAdMap[String(itemId)];
       const manualAdOwner = manualAd && Date.parse(callTime) >= Date.parse(manualAd.valid_from || "9999-12-31T00:00:00.000Z")
         ? String(manualAd.profile_id || "") : "";
@@ -2548,14 +2548,21 @@ async function avitoEmployeeMapSave(sql, profile, input) {
   });
   const calls = await getCollection(sql, "avito_calls");
   let reassigned = 0, remaining = 0;
+  const mappingState = { ...state, employee_profile_map: mapping };
   for (const call of calls) {
-    const employeeId = String(call.avito_employee_id || "");
+    const phoneMatch = avitoEmployeeIdBySellerPhone(mappingState, call.seller_phone || call.sellerPhone || "");
+    const employeeId = String(call.avito_employee_id || phoneMatch.employee_id || "");
     const targetId = employeeId ? String(mapping[employeeId] || "") : "";
-    if (!targetId || call.owner_id === targetId || (call.owner_id && call.assignment_source !== "avito_stats_daily")) continue;
+    const source = String(call.assignment_source || "");
+    const isManual = !!call.owner_id && !["avito_stats_daily", "avito_employee_mapping", "calltracking_seller_phone", "avito_employee_identity_conflict"].includes(source);
+    if (!targetId || isManual || call.owner_id === targetId) continue;
     if (reassigned >= 100) { remaining++; continue; }
     await putDoc(sql, "avito_calls", call.id, {
-      ...call, owner_id: targetId, unassigned: false,
-      assignment_source: "avito_stats_daily", assignment_confidence: "daily_stats",
+      ...call, avito_employee_id: employeeId,
+      avito_phone_employee_id: phoneMatch.employee_id || call.avito_phone_employee_id || null,
+      owner_id: targetId, unassigned: false,
+      assignment_source: phoneMatch.employee_id === employeeId ? "calltracking_seller_phone" : "avito_employee_mapping",
+      assignment_confidence: phoneMatch.employee_id === employeeId ? "seller_phone" : "employee_account",
       updated_at: new Date().toISOString()
     });
     reassigned++;
@@ -2734,10 +2741,37 @@ async function avitoApiDiagnostics(sql, profile) {
     const previous = Array.isArray(latest.avito_unknown_employee_ids) ? latest.avito_unknown_employee_ids.map(String) : [];
     await putDoc(sql, "avito_view_state", "corporate_calltracking", { ...latest, id: "corporate_calltracking", avito_unknown_employee_ids: [...new Set([...previous, ...unknownIds])], avito_unknown_employee_ids_updated_at: new Date().toISOString() });
   }
-  results.push({ key: "employee_id_crosscheck", label: "Сверка employeeId статистики с корпоративным списком", ok: stats.ok && unknownIds.length === 0, http_status: stats.status || null,
-    message: "Уникальных ID в статистике: " + statsIds.length + "; найдено в списке: " + foundIds.length + "; отсутствует: " + unknownIds.length + (unknownIds.length ? ". Неизвестные ID: " + unknownIds.join(", ") + ". Сохранены для ручной сверки." : ". Все ID найдены.") });
+  results.push({ key: "employee_id_crosscheck", label: "Сверка employeeId статистики с корпоративным списком", ok: stats.ok, http_status: stats.status || null,
+    message: "Запрос статистики: " + (stats.ok ? "успешен" : "ошибка") + ". Уникальных ID: " + statsIds.length + "; найдено в списке: " + foundIds.length + "; отсутствует: " + unknownIds.length + (unknownIds.length ? ". ID " + unknownIds.join(", ") + " не совпали со списком сотрудников; это проблема сопоставления, а не отказ API." : ". Все ID найдены.") });
 
   results.push({ key: "employee_items", label: "Проверка объявлений по сотрудникам", ok: null, http_status: null, message: "Не запускалась: listItemsByEmployeeIdV1 требует обязательный categoryId. CRM не подставляет случайную категорию; для проверки нужен реальный categoryId объявления." });
+
+  const messengerChats = userId
+    ? await request("messenger_chats_sample", "Проверка владельца объявления в переписках Messenger", "/messenger/v2/accounts/" + encodeURIComponent(userId) + "/chats?limit=100&offset=0")
+    : { ok: false, status: 0, data: null };
+  if (!userId) {
+    results.push({ key: "messenger_seller_identity", label: "Сопоставление владельца объявления в Messenger", ok: false, http_status: null, message: "Не определён ID аккаунта Avito." });
+  } else {
+    const chatRowsRaw = messengerChats.data?.chats || messengerChats.data?.items || messengerChats.data?.result?.chats || messengerChats.data?.result?.items || [];
+    const chatRows = Array.isArray(chatRowsRaw) ? chatRowsRaw : [];
+    let chatSellerIds = 0, chatSellerMatched = 0, chatSellerUnknown = 0, chatWithoutSellerId = 0;
+    const chatExamples = [];
+    for (const chat of chatRows) {
+      const sellerId = avitoMessengerSellerUserId(chat);
+      if (!sellerId) { chatWithoutSellerId++; continue; }
+      chatSellerIds++;
+      if (employeeMap.has(sellerId)) {
+        chatSellerMatched++;
+        if (chatExamples.length < 5) chatExamples.push("объявление " + avitoMessengerItemId(chat) + " → " + employeeMap.get(sellerId) + " (ID " + sellerId + ")");
+      } else {
+        chatSellerUnknown++;
+      }
+    }
+    results.push({ key: "messenger_seller_identity", label: "Сопоставление владельца объявления в Messenger", ok: messengerChats.ok, http_status: messengerChats.status || null,
+      message: messengerChats.ok
+        ? "Чатов в первой странице: " + chatRows.length + "; найден seller user_id: " + chatSellerIds + "; совпал с employeeId корпоративного списка: " + chatSellerMatched + "; не совпал: " + chatSellerUnknown + "; без seller user_id: " + chatWithoutSellerId + (chatExamples.length ? ". Примеры: " + chatExamples.join("; ") : ".")
+        : "Не удалось получить чаты Messenger. " + (messengerChats.data?.message || messengerChats.data?.error?.message || "Проверьте доступ messenger:read и корпоративный аккаунт.") });
+  }
 
   const callState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
   const lock = Date.parse(callState.sync_lock_until || "");
@@ -2761,19 +2795,41 @@ async function avitoApiDiagnostics(sql, profile) {
         dayMap.get(key).add(employeeId);
       }
     }
+    const phoneToEmployees = new Map();
+    for (const employee of employees) {
+      const employeeId = String(employee?.employeeId ?? employee?.employee_id ?? employee?.id ?? "");
+      for (const phoneValue of (Array.isArray(employee?.phones) ? employee.phones : [])) {
+        const phone = avitoNormalizeEmployeePhone(phoneValue);
+        if (!phone || !employeeId) continue;
+        if (!phoneToEmployees.has(phone)) phoneToEmployees.set(phone, new Set());
+        phoneToEmployees.get(phone).add(employeeId);
+      }
+    }
     let withItem = 0, mapped = 0, noItem = 0, noMatch = 0, ambiguous = 0, missing = 0;
+    let phoneMatched = 0, phoneAmbiguous = 0;
     const examples = [];
     for (const call of calls) {
       const itemId = String(call?.itemId ?? call?.item_id ?? "");
+      const sellerPhone = avitoNormalizeEmployeePhone(call?.sellerPhone ?? call?.seller_phone ?? "");
+      const phoneIds = sellerPhone ? phoneToEmployees.get(sellerPhone) : null;
+      if (phoneIds?.size === 1) phoneMatched++;
+      else if (phoneIds?.size > 1) phoneAmbiguous++;
       if (!itemId || itemId === "0") { noItem++; continue; }
       withItem++;
       const date = String(call?.callTime || call?.call_time || "").slice(0, 10), ids = dayMap.get(date + "|" + itemId);
-      if (!ids?.size) { noMatch++; continue; }
+      if (!ids?.size) {
+        noMatch++;
+        if (phoneIds?.size === 1 && examples.length < 8) {
+          const phoneId = [...phoneIds][0];
+          examples.push({ item_id: itemId, employee_id: phoneId, employee_name: employeeMap.get(phoneId) || "Сотрудник по sellerPhone", match: "sellerPhone" });
+        }
+        continue;
+      }
       const positive = [...ids].filter(id => id !== "0");
       if (positive.length !== 1 || ids.has("0")) { ambiguous++; continue; }
       const id = positive[0]; mapped++;
       const name = employeeMap.get(id); if (!name) missing++;
-      if (examples.length < 8 && !examples.some(x => x.item_id === itemId)) examples.push({ item_id: itemId, employee_id: id, employee_name: name || "Не найден в списке сотрудников", date });
+      if (examples.length < 8 && !examples.some(x => x.item_id === itemId)) examples.push({ item_id: itemId, employee_id: id, employee_name: name || "Не найден в списке сотрудников", date, match: "stats" });
     }
     const apiErr = ct.data?.error, hasApiErr = apiErr && ((apiErr.code !== undefined && Number(apiErr.code) !== 0) || (apiErr.message && String(apiErr.message).trim()));
     let linkOk = null, message = "";
@@ -2783,8 +2839,8 @@ async function avitoApiDiagnostics(sql, profile) {
     else if (!statsItems.length) { linkOk = false; message = "Звонки получены (" + calls.length + "), но статистика не вернула пары itemId + employeeId + date."; }
     else {
       linkOk = mapped > 0;
-      message = "Звонков: " + calls.length + "; с itemId: " + withItem + "; сопоставлено по itemId и дате: " + mapped + "; без itemId: " + noItem + "; без совпадения: " + noMatch + "; неоднозначных: " + ambiguous + "; employeeId не найден в списке: " + missing + ".";
-      if (examples.length) message += " Примеры: " + examples.map(x => x.date + " · объявление " + x.item_id + " → " + x.employee_name + " (ID " + x.employee_id + ")").join("; ") + ".";
+      message = "Звонков: " + calls.length + "; с itemId: " + withItem + "; employeeId по статистике: " + mapped + "; совпадений sellerPhone с телефонами сотрудников: " + phoneMatched + "; неоднозначных телефонов: " + phoneAmbiguous + "; без itemId: " + noItem + "; без совпадения статистики: " + noMatch + "; ID статистики не найден в списке: " + missing + ".";
+      if (examples.length) message += " Примеры: " + examples.map(x => (x.date ? x.date + " · " : "") + "объявление " + x.item_id + " → " + x.employee_name + " (ID " + x.employee_id + ", " + x.match + ")").join("; ") + ".";
     }
     results.push({ key: "call_employee_link", label: "Связка звонок → объявление → сотрудник по дате", ok: linkOk, http_status: ct.status || stats.status || null, message });
   }
