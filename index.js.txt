@@ -2230,6 +2230,33 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
       statsError = "Для части периода Avito не вернул дневную статистику по сотрудникам. Такие звонки останутся нераспределёнными до повторной проверки.";
     }
 
+    // Persist employee IDs seen in calls/stats so they remain available after sync_progress is removed.
+    const rosterEmployeeIds = new Set(
+      (Array.isArray(state.avito_employees) ? state.avito_employees : [])
+        .map(employee => String(employee?.employee_id || ""))
+    );
+    const discoveredEmployeeIds = new Set();
+    for (const employeeIds of dayEmployeeMap.values()) {
+      for (const employeeId of employeeIds) {
+        const id = String(employeeId || "");
+        if (/^\d+$/.test(id) && id !== "0" && !rosterEmployeeIds.has(id)) discoveredEmployeeIds.add(id);
+      }
+    }
+    if (discoveredEmployeeIds.size) {
+      const savedUnknownIds = Array.isArray(state.avito_unknown_employee_ids)
+        ? state.avito_unknown_employee_ids.map(String)
+        : [];
+      const mergedUnknownIds = [...new Set([...savedUnknownIds, ...discoveredEmployeeIds])];
+      if (mergedUnknownIds.length !== savedUnknownIds.length) {
+        state = {
+          ...state,
+          avito_unknown_employee_ids: mergedUnknownIds,
+          avito_unknown_employee_ids_updated_at: new Date().toISOString()
+        };
+        await putDoc(sql, "avito_view_state", stateId, state);
+      }
+    }
+
     for (const item of calls) {
       const callId = String(item?.callId ?? item?.call_id ?? item?.id ?? "");
       if (!callId) { skippedBatch++; progress.skipped_total++; continue; }
