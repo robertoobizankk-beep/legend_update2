@@ -3223,8 +3223,13 @@ async function avitoMessengerSyncMessages(sql, profile, input = {}) {
       const oldDoc = await getDoc(sql, "avito_view_state", docId) || { messages: [] };
       const oldMessages = Array.isArray(oldDoc.messages) ? oldDoc.messages : [];
       const knownIds = new Set(oldMessages.map(m => String(m?.id || m?.message_id || m?.messageId || "")).filter(Boolean));
+      if (!fullHistory && oldMessages.length && chat.last_created) {
+        const listedLastTs = avitoMessengerMessageTimestamp({ created: chat.last_created });
+        const storedLastTs = oldMessages.reduce((max, message) => Math.max(max, avitoMessengerMessageTimestamp(message)), 0);
+        if (listedLastTs && storedLastTs >= listedLastTs) continue;
+      }
       let fetched = [];
-      const maxPages = fullHistory ? 50 : 1;
+      const maxPages = fullHistory ? 100 : 1;
       for (let page = 0; page < maxPages; page++) {
         const batch = await avitoMessengerFetchMessages(auth, chatId, page * 100);
         if (!batch.length) break;
