@@ -375,6 +375,10 @@ th,td{padding:10px 9px}
 <div class="avito-filters"><label>С <input id="avitoHistoryFrom" type="date"></label><label>По <input id="avitoHistoryTo" type="date"></label><button id="avitoHistoryBtn" class="primary" onclick="runAvitoHistoryImport()">Загрузить историю</button></div>
 <div class="muted" id="avitoHistoryProgress">Можно загрузить прошлые звонки за выбранный период. При большом объёме CRM продолжит импорт порциями.</div>
 </section>
+<section class="avito-section" id="avitoMyAccountSection">
+<div class="avito-section-heading"><div><h2>Мой корпоративный аккаунт Avito</h2><p>Аккаунт, который руководитель закрепил за вашим профилем CRM.</p></div></div>
+<div id="avitoMyAccountInfo" class="muted">Загружаем привязку…</div>
+</section>
 <section class="avito-section" id="avitoEmployeeMappingSection">
 <div class="avito-section-heading"><div><h2>Сотрудники Avito и CRM</h2><p>Закрепите аккаунт сотрудника Avito за профилем CRM. После назначения звонки, которые Avito относит к этому сотруднику, будут автоматически попадать назначенному менеджеру.</p></div><button id="avitoEmployeesLoadBtn" onclick="loadAvitoEmployees()">Загрузить сотрудников Avito</button></div>
 <div id="avitoEmployeeMapping" class="avito-account-list"><p class="muted">Нажмите «Загрузить сотрудников Avito», чтобы получить список.</p></div>
@@ -958,7 +962,7 @@ async function loadAvitoEmployees(){
 }
 function renderAvitoEmployeeMapping(){
  const host=$('avitoEmployeeMapping');if(!host)return;
- if(!avitoEmployees.length){host.innerHTML='<p class="muted">Список сотрудников Avito ещё не загружен.</p>';return;}
+ if(!avitoEmployees.length){host.innerHTML='<p class="muted">Сохранённый список сотрудников Avito пока пуст. Нажмите «Загрузить сотрудников Avito».</p>';return;}
  const options='<option value="">Не сопоставлен</option>'+avitoEmployeeProfiles.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+' · '+esc(roleLabel(p.role))+(p.email?' · '+esc(p.email):'')+'</option>').join('');
  host.innerHTML=avitoEmployees.map(e=>'<div class="avito-account"><strong>'+esc(e.name||('Сотрудник Avito '+e.employee_id))+'</strong><div class="muted">Avito ID: '+esc(e.employee_id)+(e.is_unlisted?' · ID получен из статистики, отсутствует в списке сотрудников Avito':'')+(e.email?' · '+esc(e.email):'')+(e.phones?.length?' · '+esc(e.phones.join(', ')):'')+'</div><label>Закрепить аккаунт за сотрудником CRM</label><select id="avitoMap_'+esc(e.employee_id)+'">'+options+'</select><div class="avito-account-actions"><button class="primary" id="avitoAssign_'+esc(e.employee_id)+'" onclick="assignAvitoEmployee(\''+esc(e.employee_id)+'\')">Назначить аккаунт</button></div></div>').join('');
  for(const e of avitoEmployees){const el=$('avitoMap_'+e.employee_id);if(el)el.value=e.crm_profile_id||'';}
@@ -1024,7 +1028,20 @@ async function loadAvito(){if(!profile)return;$('avitoAccounts').innerHTML='<p c
 function renderAvito(){
  if(!$('avitoAccounts'))return;
  const leader=!!avitoData.can_view_all,sel=$('avitoEmployeeFilter'),old=sel.value;
- if(leader){sel.classList.remove('hidden');sel.innerHTML='<option value="">Все сотрудники</option>'+avitoData.employees.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');sel.value=old}else sel.classList.add('hidden');
+ const myAccountSection=$('avitoMyAccountSection'),myAccountInfo=$('avitoMyAccountInfo');
+ if(myAccountSection)myAccountSection.classList.toggle('hidden',leader);
+ if(myAccountInfo&&!leader){
+  const linked=avitoData.my_avito_account;
+  myAccountInfo.innerHTML=linked
+   ? '<strong>'+esc(linked.name)+'</strong><div style="margin-top:6px">Avito employeeId: <b>'+esc(linked.employee_id)+'</b></div>'+(linked.email?'<div class="muted">'+esc(linked.email)+'</div>':'')+'<div class="muted" style="margin-top:6px">Звонки и переписки распределяются по корпоративной привязке. Входить в личный аккаунт Avito не требуется.</div>'
+   : '<span>К вашему профилю CRM пока не привязан сотрудник Avito. Попросите руководителя назначить ваш корпоративный employeeId.</span>';
+ }
+ if(leader){
+  sel.classList.remove('hidden');sel.innerHTML='<option value="">Все сотрудники</option>'+avitoData.employees.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join('');sel.value=old;
+  avitoEmployees=Array.isArray(avitoData.avito_employees)?avitoData.avito_employees:[];
+  avitoEmployeeProfiles=Array.isArray(avitoData.employee_profiles)?avitoData.employee_profiles:[];
+  renderAvitoEmployeeMapping();
+ }else sel.classList.add('hidden');
  const who=sel.value,kind=$('avitoCallFilter').value,q=$('avitoSearch').value.trim().toLowerCase();
  const accounts=avitoData.accounts.filter(a=>!who||a.owner_id===who);
  const allCalls=avitoData.calls.filter(c=>(!who||c.owner_id===who)&&(!kind||(kind==='missed'?c.status==='missed':kind==='answered'?c.status!=='missed':true))&&(!q||[c.phone,c.ad_title,c.owner_name].some(v=>String(v||'').toLowerCase().includes(q))));
