@@ -2500,7 +2500,7 @@ async function avitoEmployeesGet(sql, profile) {
     else byEmail.set(email, p.id);
   }
   const normalizePersonName = value => String(value || "")
-    .toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/gi, " ").trim().replace(/\\s+/g, " ");
+    .toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/gi, " ").trim().replace(/\s+/g, " ");
   const profileNames = activeProfiles.map(p => ({
     id: String(p.id),
     name: normalizePersonName(p.full_name || p.name || "")
