@@ -586,6 +586,9 @@ async function bootstrapAdmin(sql, input) {
   if (!validatePassword(password)) throw httpError(`Пароль должен содержать не менее ${PASSWORD_MIN_LENGTH} символов.`, 400);
 
   // Reuse a legacy profile with the same email so its ID, leads and history stay linked.
+  if (input.summary_only === true) {
+    return { ok: true, new_unread_count: chats.filter(chat => chat.has_new_message).length };
+  }
   const profiles = await getCollection(sql, "profiles");
   const legacy = profiles.find(item => normalizeEmail(item.email) === email);
   const id = legacy?.id || randomUUID();
@@ -3122,14 +3125,17 @@ async function avitoMessengerListChats(sql, profile, input = {}) {
         unread_count: Number(chat?.unread_count || chat?.unreadCount || 0),
         has_new_message: Number(chat?.unread_count || chat?.unreadCount || 0) > 0 && (() => {
           const raw = last?.created || last?.created_at || chat?.updated || chat?.created || 0;
-          const ts = typeof raw === "number" ? (raw < 1000000000000 ? raw * 1000 : raw) : (Date.parse(raw) || 0);
+          const numeric = Number(raw);
+          const ts = Number.isFinite(numeric) && numeric > 0
+            ? (numeric < 1000000000000 ? numeric * 1000 : numeric)
+            : (Date.parse(raw) || 0);
           return !seenAt || ts > seenAt;
         })(),
         requires_reply: avitoMessengerNeedsReply(last),
         chat_type: String(chat?.type || chat?.chat_type || "u2i")
       });
     }
-    if (rows.length < 100) break;    if (input.summary_only === true || rows.length < 100) break;
+    if (input.summary_only === true || rows.length < 100) break;
   }
   const profiles = await getCollection(sql, "profiles");
   const profileNames = new Map(profiles.map(p => [String(p.id), String(p.full_name || p.email || p.id)]));
