@@ -3222,8 +3222,11 @@ async function avitoMessengerDeleteMessage(sql, profile, input) {
   if (String(target.direction || "").toLowerCase() !== "out" || String(target.type || "").toLowerCase() === "system") {
     throw httpError("Можно удалять только собственные отправленные сообщения.", 403);
   }
-  const rawCreated = Number(target.created || target.created_at || target.timestamp || 0);
-  const createdAt = rawCreated > 0 && rawCreated < 1000000000000 ? rawCreated * 1000 : rawCreated;
+  const createdValue = target.created || target.created_at || target.timestamp || 0;
+  const rawCreated = Number(createdValue);
+  const createdAt = Number.isFinite(rawCreated) && rawCreated > 0
+    ? (rawCreated < 1000000000000 ? rawCreated * 1000 : rawCreated)
+    : (Date.parse(String(createdValue)) || 0);
   if (!createdAt || Date.now() < createdAt || Date.now() - createdAt > 60 * 60 * 1000) {
     throw httpError("Avito разрешает удалять отправленное сообщение только в течение часа после отправки.", 409);
   }
