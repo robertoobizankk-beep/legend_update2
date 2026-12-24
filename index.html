@@ -424,7 +424,7 @@ th,td{padding:10px 9px}
 <span id="avitoWindowCount" class="avito-calls-total"></span>
 </div>
 <div class="avito-calls-scroll"><table class="avito-table avito-window-table"><thead><tr><th>Дата и время</th><th>Телефон клиента</th><th>Объявление</th><th>Ответственный</th><th>Результат</th><th>Повторы</th><th>Действие</th></tr></thead><tbody id="avitoWindowRows"><tr><td colspan="7"><div class="empty">Звонки появятся после синхронизации с Avito.</div></td></tr></tbody></table></div>
-<div class="avito-calls-modal-foot"><span class="muted" id="avitoCallsHint">Данные обновляются после синхронизации Avito.</span></div>
+<div class="avito-calls-modal-foot"><span class="muted" id="avitoCallsHint">Данные обновляются автоматически.</span><span class="muted" id="avitoAutoRefreshStatus">Автообновление · ожидание</span></div>
 </section>
 <section class="avito-section avito-account-section"><div class="avito-section-heading"><div><h2>Служебные записи аккаунтов</h2><p>Старые тестовые записи CRM. Они не подключают Авито и не влияют на получение звонков.</p></div></div><div id="avitoAccounts" class="avito-account-list"></div></section>
 <details class="avito-technical-details"><summary>Техническая информация о подключении</summary><p>Корпоративные ключи Авито задаются администратором в переменных окружения Cloud Function: <b>AVITO_CLIENT_ID</b> и <b>AVITO_CLIENT_SECRET</b>. В интерфейсе CRM секреты не вводятся и не хранятся.</p></details>
@@ -460,7 +460,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let authStateListener=null;
 let archiveRows=[];
-let ydbSnapshot=null,ydbSnapshotAt=0,ydbSnapshotPromise=null,ydbSyncTimer=null,ydbRefreshing=false,ydbVisibilityHandler=null;
+let ydbSnapshot=null,ydbSnapshotAt=0,ydbSnapshotPromise=null,ydbSyncTimer=null,ydbRefreshing=false,ydbVisibilityHandler=null;let avitoAutoTimer=null,avitoAutoBusy=false;
 async function apiCall(payload,token=null){
   const headers={'Content-Type':'application/json'};
   if(token)headers['X-CRM-Authorization']='Bearer '+token;
@@ -608,20 +608,44 @@ async function signOut(){await crmDb.auth.signOut();showLogin()}
 function showLogin(){$('app').classList.add('hidden');$('login').classList.remove('hidden')}
 async function boot(){if(!session?.access_token)return;try{const current=await ydbCall({op:'me'});profile=current.profile;session.user=current.user;session.expires_at=session.expires_at||null;$('login').classList.add('hidden');$('app').classList.remove('hidden');$('userName').textContent=(profile.full_name||profile.email)+' · '+roleLabel(profile.role);await refreshAll();let last='pipeline';try{const saved=localStorage.getItem('legendiz_last_tab');if(saved&&document.querySelector('[data-tab="'+saved+'"]:not(.hidden)'))last=saved}catch(e){}showTab(last);subscribe()}catch(error){$('app').classList.add('hidden');$('login').classList.remove('hidden');throw error}}
 async function refreshAll(){if(ydbRefreshing)return;ydbRefreshing=true;loadPlans();try{await ydbAll(true);const [ld,act,pr,hist,changes]=await Promise.all([fetchAllForReport('leads','created_at'),fetchAllForReport('activities','occurred_at'),crmDb.from('profiles').select('*').order('full_name'),fetchAllForReport('lead_stage_history','created_at'),fetchAllForReport('lead_change_history','changed_at')]);if(pr.error)throw new Error(pr.error.message);leads=ld;activities=act;profiles=pr.data;stageHistory=hist;changeHistory=changes;renderAll()}catch(e){console.error(e);if(!ydbSyncTimer)alert('Не удалось загрузить CRM: '+(e.message||e))}finally{ydbRefreshing=false}}
+async function autoRefreshAvitoCalls(){
+ if(avitoAutoBusy||!profile||document.visibilityState!=='visible')return;
+ avitoAutoBusy=true;
+ const status=$('avitoAutoRefreshStatus');
+ try{
+  if(status)status.textContent='Проверяем новые звонки…';
+  const sync=await ydbCall({op:'avito_calltracking_auto_sync'});
+  const fresh=await ydbCall({op:'avito_all'});
+  avitoData=fresh;
+  if(tab==='avito')renderAvito();
+  if(status)status.textContent='Автообновление · '+new Date().toLocaleTimeString('ru-RU')+(sync?.skipped?' · идёт загрузка истории':'');
+ }catch(e){
+  if(status)status.textContent='Автообновление временно недоступно';
+  console.warn('Avito auto refresh:',e?.message||e);
+ }finally{avitoAutoBusy=false;}
+}
 function subscribe(){
   if(ydbSyncTimer)clearInterval(ydbSyncTimer);
+  if(avitoAutoTimer)clearInterval(avitoAutoTimer);
   if(ydbVisibilityHandler)document.removeEventListener('visibilitychange',ydbVisibilityHandler);
   const syncVisible=()=>{
     if(ydbSyncTimer)clearInterval(ydbSyncTimer);
-    ydbSyncTimer=null;
+    if(avitoAutoTimer)clearInterval(avitoAutoTimer);
+    ydbSyncTimer=null;avitoAutoTimer=null;
     if(document.visibilityState==='visible'){
       refreshAll();
+      autoRefreshAvitoCalls();
       ydbSyncTimer=setInterval(()=>refreshAll(),15000);
+      avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
     }
   };
   ydbVisibilityHandler=syncVisible;
   document.addEventListener('visibilitychange',ydbVisibilityHandler);
-  if(document.visibilityState==='visible')ydbSyncTimer=setInterval(()=>refreshAll(),15000);
+  if(document.visibilityState==='visible'){
+    ydbSyncTimer=setInterval(()=>refreshAll(),15000);
+    autoRefreshAvitoCalls();
+    avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
+  }
 }
 let testData={tests:[],attempts:[],managers:[]},testView="tests",testDraftQuestions=[];
 function renderAll(){if(!window.__pushLeadHandled){const pushId=new URL(window.location.href).searchParams.get('pushLead');if(pushId&&leads.some(l=>l.id===pushId)){window.__pushLeadHandled=true;history.replaceState(null,'',window.location.pathname);setTimeout(()=>openLead(pushId),250)}}$('aiAnalyticsBox')?.classList.toggle('hidden',!isAdmin());$('aiRejectionBox')?.classList.toggle('hidden',!isAdmin());$('archiveTab')?.classList.toggle('hidden',!isAdmin());$('avitoTab')?.classList.remove('hidden');$('tab-avito')?.classList.toggle('hidden',tab!=='avito');$('avitoAddAccountBtn')?.classList.toggle('hidden',isAdmin());$('createPlanQuick')?.classList.toggle('hidden',profile?.role==='admin');$('ratingTab').classList.toggle('hidden',!isAdmin());$('historyTab').classList.toggle('hidden',!isAdmin());$('constructionTab')?.classList.toggle('hidden',!isAdmin());$('testsTab')?.classList.toggle('hidden',isAgent());$('tab-tests')?.classList.toggle('hidden',tab!=='tests'||isAgent());document.querySelector('[data-tab="activity"]').classList.toggle('hidden',profile?.role!=='boss');$('tab-activity').classList.toggle('hidden',profile?.role!=='boss'||tab!=='activity');if(profile?.role!=='boss'&&tab==='activity')tab='pipeline';if(!isAdmin()){stats=null;$('deptBox').innerHTML='';$('tab-rating').innerHTML='';$('tab-history').innerHTML='';journal=[]}renderTasks();renderLeads();renderAgentRequests();renderActivity();renderReports();renderTeam();const ownerOptions=profiles.filter(p=>isAdmin()||p.id===profile.id||isManager(p)).map(p=>`<option value="${p.id}">${esc(p.full_name||p.email)}</option>`).join('');['pipelineOwner','rejectedOwner'].forEach(id=>{const el=$(id);if(el){const v=el.value;el.innerHTML='<option value="">Все ответственные</option>'+ownerOptions;el.value=v}});renderPipeline();renderConstructionPipeline();renderRejected();$('ownerFilter').innerHTML='<option value="">Все сотрудники</option>'+profiles.filter(p=>isAdmin()||!isAgent()||p.id===profile.id||isManager(p)).map(p=>`<option value="${p.id}">${esc(p.full_name||p.email)}</option>`).join('');$('stageFilter').innerHTML='<option value="">Все этапы</option>'+[...STAGES,...TERMINAL_STAGES].map(x=>`<option>${x}</option>`).join('');$('directionFilter').innerHTML='<option value="">Все направления</option>'+DIRECTIONS.map(x=>`<option>${x}</option>`).join('');document.querySelector('[data-tab="team"]').classList.toggle('hidden',!isAdmin());$('tab-team').classList.toggle('hidden',tab!=='team'||!isAdmin());updateWorkflowTabs();renderAgentLeads();const actBtn=document.querySelector('#tab-activity .toolbar button');if(actBtn)actBtn.classList.toggle('hidden',profile?.role!=='boss');}
@@ -1082,8 +1106,10 @@ function renderAvito(){
  $('avitoAccounts').innerHTML=accounts.length?accounts.map(a=>'<div class="avito-account"><strong>'+esc(a.label)+'</strong><div class="muted">'+esc(a.owner_name)+(a.username?' · '+esc(a.username):'')+'</div><div class="muted">Статус: '+(a.status==='connected'?'Подключён':a.status==='disconnected'?'Отключён':'Ожидает авторизации')+'</div><div class="avito-account-actions"><button onclick="openAvitoAccount(\''+esc(a.id)+'\')">Изменить</button>'+(leader&&a.is_active?'<button onclick="disconnectAvitoAccount(\''+esc(a.id)+'\')">Отключить</button>':'')+(leader?'<button class="danger" onclick="deleteAvitoAccount(\''+esc(a.id)+'\')">Удалить</button>':'')+'</div></div>').join(''):'<p class="muted">Аккаунты пока не добавлены.</p>';
  const employeeFilter=$('avitoWindowEmployee');
  if(employeeFilter){
+  const selectedEmployee=employeeFilter.value;
   employeeFilter.classList.toggle('hidden',!leader);
   employeeFilter.innerHTML='<option value="">Все сотрудники</option>'+(leader?(avitoData.employees||[]).map(p=>'<option value="'+esc(p.id)+'">'+esc(p.name)+'</option>').join(''):'');
+  employeeFilter.value=selectedEmployee;
  }
  renderAvitoCallWindow();
 }
