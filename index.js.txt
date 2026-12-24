@@ -3225,8 +3225,11 @@ async function avitoMessengerSyncMessages(sql, profile, input = {}) {
       const knownIds = new Set(oldMessages.map(m => String(m?.id || m?.message_id || m?.messageId || "")).filter(Boolean));
       if (!fullHistory && oldMessages.length && chat.last_created) {
         const listedLastTs = avitoMessengerMessageTimestamp({ created: chat.last_created });
-        const storedLastTs = oldMessages.reduce((max, message) => Math.max(max, avitoMessengerMessageTimestamp(message)), 0);
-        if (listedLastTs && storedLastTs >= listedLastTs) continue;
+        const latestStored = [...oldMessages].sort((a,b) => avitoMessengerMessageTimestamp(b)-avitoMessengerMessageTimestamp(a))[0];
+        const storedLastTs = avitoMessengerMessageTimestamp(latestStored);
+        const storedText = String(latestStored?.content?.text || latestStored?.text || "");
+        if (listedLastTs && storedLastTs > listedLastTs) continue;
+        if (listedLastTs && storedLastTs === listedLastTs && storedText === String(chat.last_text || "")) continue;
       }
       let fetched = [];
       const maxPages = fullHistory ? 100 : 1;
