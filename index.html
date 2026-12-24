@@ -628,7 +628,7 @@ function subscribe(){
   if(ydbSyncTimer)clearInterval(ydbSyncTimer);
   if(avitoAutoTimer)clearInterval(avitoAutoTimer);
   if(avmUnreadPollTimer)clearInterval(avmUnreadPollTimer);
-  if(ydbVisibilityHandlerdocument.removeEventListener('visibilitychange',ydbVisibilityHandler);
+  if(ydbVisibilityHandler)document.removeEventListener('visibilitychange',ydbVisibilityHandler);
   const syncVisible=()=>{
     if(ydbSyncTimer)clearInterval(ydbSyncTimer);
     if(avitoAutoTimer)clearInterval(avitoAutoTimer);
