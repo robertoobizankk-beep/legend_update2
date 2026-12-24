@@ -2350,11 +2350,14 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
     nextState.last_sync_count = progress.imported_total;
     if (progress.history_mode) nextState.last_history_import = { from: progress.from, to: progress.to, completed_at: completedAt, imported: progress.imported_total };
     await putDoc(sql, "avito_view_state", stateId, nextState);
-    await addRecord(sql, "audit_log", {
-      entity_type: "avito_calltracking", entity_id: stateId, action: progress.history_mode ? "history_import" : "sync",
-      actor_id: profile.id, actor_role: profile.role, occurred_at: completedAt,
-      details: "Импортировано новых звонков: " + progress.imported_total + "; страниц: " + progress.pages_total + "; пропущено без ID: " + progress.skipped_total
-    });
+    // Avoid filling the audit log with successful background checks that found no new calls.
+    if (mode !== "auto" || progress.imported_total > 0) {
+      await addRecord(sql, "audit_log", {
+        entity_type: "avito_calltracking", entity_id: stateId, action: progress.history_mode ? "history_import" : "sync",
+        actor_id: profile.id, actor_role: profile.role, occurred_at: completedAt,
+        details: "Импортировано новых звонков: " + progress.imported_total + "; страниц: " + progress.pages_total + "; пропущено без ID: " + progress.skipped_total
+      });
+    }
     return {
       ok: true, connected: true, has_more: false, imported: importedBatch,
       imported_total: progress.imported_total, pages: progress.pages_total,
