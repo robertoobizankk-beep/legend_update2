@@ -1131,11 +1131,14 @@ async function avitoCallsClear(sql, profile) {
     throw httpError("Сейчас выполняется синхронизация звонков. Дождитесь её завершения и повторите очистку.", 409);
   }
 
-  // Delete all imported calls with one database statement. Per-row DELETE requests
-  // caused gateway timeouts when the CRM contained a large call history.
-  const countRows = await sql`SELECT COUNT(*) AS count FROM docs WHERE col = ${"avito_calls"}`;
-  const deleted = Number(countRows?.[0]?.[0]?.count || 0);
+  // Count through the same collection reader used by the CRM, then delete and verify.
+  const before = await getCollection(sql, "avito_calls");
+  const deleted = before.length;
   await sql`DELETE FROM docs WHERE col = ${"avito_calls"}`;
+  const remaining = await getCollection(sql, "avito_calls");
+  if (remaining.length) {
+    throw httpError("YDB не подтвердил полное удаление истории звонков: осталось записей " + remaining.length + ".", 500);
+  }
 
   const now = new Date().toISOString();
   const nextState = { ...state, updated_at: now, sync_lock_owner: null, sync_lock_until: null };
@@ -3206,6 +3209,37 @@ async function avitoMessengerSendMessage(sql, profile, input) {
   return { ok: true, message: data };
 }
 
+async function avitoMessengerDeleteMessage(sql, profile, input) {
+  const chatId = String(input.chat_id || "");
+  const messageId = String(input.message_id || "");
+  if (!messageId) throw httpError("Не указан ID сообщения.", 400);
+  const access = await avitoMessengerAuthorizeChat(sql, profile, chatId);
+  const path = "/messenger/v3/accounts/" + encodeURIComponent(access.auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/?limit=100&offset=0";
+  const data = await avitoMessengerRequest(access.auth, path);
+  const messages = avitoMessengerMessagesArray(data);
+  const target = messages.find(message => String(message?.id || message?.message_id || message?.messageId || "") === messageId);
+  if (!target) throw httpError("Сообщение не найдено в последней загруженной истории чата. Обновите переписку.", 404);
+  if (String(target.direction || "").toLowerCase() !== "out" || String(target.type || "").toLowerCase() === "system") {
+    throw httpError("Можно удалять только собственные отправленные сообщения.", 403);
+  }
+  const rawCreated = Number(target.created || target.created_at || target.timestamp || 0);
+  const createdAt = rawCreated > 0 && rawCreated < 1000000000000 ? rawCreated * 1000 : rawCreated;
+  if (!createdAt || Date.now() < createdAt || Date.now() - createdAt > 60 * 60 * 1000) {
+    throw httpError("Avito разрешает удалять отправленное сообщение только в течение часа после отправки.", 409);
+  }
+  await avitoMessengerRequest(
+    access.auth,
+    "/messenger/v1/accounts/" + encodeURIComponent(access.auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/" + encodeURIComponent(messageId),
+    "POST"
+  );
+  await addRecord(sql, "audit_log", {
+    entity_type: "avito_message", entity_id: chatId, action: "delete",
+    actor_id: profile.id, actor_role: profile.role, occurred_at: new Date().toISOString(),
+    details: "Удалено собственное сообщение Avito в пределах разрешённого срока."
+  });
+  return { ok: true, message: "Сообщение удалено в Avito." };
+}
+
 async function avitoMessengerMarkRead(sql, profile, input) {
   const chatId = String(input.chat_id || "");
   const access = await avitoMessengerAuthorizeChat(sql, profile, chatId);
@@ -3385,6 +3419,7 @@ export async function handler(event) {
     if (input.op === "avito_messenger_chats") return response(200, await avitoMessengerListChats(sql, profile, input), event);
     if (input.op === "avito_messenger_messages") return response(200, await avitoMessengerGetMessages(sql, profile, input), event);
     if (input.op === "avito_messenger_send") return response(200, await avitoMessengerSendMessage(sql, profile, input), event);
+    if (input.op === "avito_messenger_delete_message") return response(200, await avitoMessengerDeleteMessage(sql, profile, input), event);
     if (input.op === "avito_messenger_mark_read") return response(200, await avitoMessengerMarkRead(sql, profile, input), event);
     if (input.op === "avito_messenger_templates_save") return response(200, await avitoMessengerSaveTemplates(sql, profile, input), event);
     if (input.op === "avito_messenger_personal_templates_save") return response(200, await avitoMessengerSavePersonalTemplates(sql, profile, input), event);
