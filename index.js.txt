@@ -1113,12 +1113,29 @@ function avitoAccountView(account, profiles) {
 }
 async function avitoAll(sql,profile) {
  const [accounts,calls,profiles,state]=await Promise.all([getCollection(sql,"avito_accounts"),getCollection(sql,"avito_calls"),getCollection(sql,"profiles"),getDoc(sql,"avito_view_state","corporate_calltracking")]);
- const ownAccounts=isLeader(profile)?accounts:accounts.filter(a=>a.owner_id===profile.id);
- const ownCalls=isLeader(profile)?calls:calls.filter(c=>c.owner_id===profile.id);
+ const leader=isLeader(profile);
+ const ownAccounts=leader?accounts:accounts.filter(a=>a.owner_id===profile.id);
+ const ownCalls=leader?calls:calls.filter(c=>c.owner_id===profile.id);
  const names=new Map(profiles.map(p=>[p.id,p.full_name||p.email||"Сотрудник"]));
  const ready=!!state?.last_sync_at;
- return {accounts:ownAccounts.map(a=>avitoAccountView(a,profiles)),calls:ownCalls.map(c=>({...c,owner_name:names.get(c.owner_id)||"Нераспределённый звонок"})).sort((a,b)=>String(b.occurred_at||"").localeCompare(String(a.occurred_at||""))),employees:isLeader(profile)?profiles.filter(p=>p.is_active!==false).map(p=>({id:p.id,name:p.full_name||p.email,role:p.role,email:p.email||""})):[],can_view_all:isLeader(profile),integration_ready:ready,last_sync_at:state?.last_sync_at||null,employee_mapping_count:isLeader(profile)?Object.keys(state?.employee_profile_map||{}).length:0,sync_progress:isLeader(profile)&&state?.sync_progress?{from:state.sync_progress.from,to:state.sync_progress.to,range_index:state.sync_progress.range_index,total_ranges:state.sync_progress.ranges?.length||0,imported_total:state.sync_progress.imported_total||0}:null,integration_message:ready?"Последняя синхронизация: "+new Date(state.last_sync_at).toLocaleString("ru-RU"):"Корпоративный CallTracking ещё не синхронизирован. Нажмите «Проверить API», затем «Синхронизировать звонки»."};
+ const employeeMapping=state?.employee_profile_map||{};
+ const savedRoster=Array.isArray(state?.avito_employees)?state.avito_employees:[];
+ const myEmployee=savedRoster.find(employee=>String(employeeMapping[String(employee.employee_id)]||"")===String(profile.id))||null;
+ const employeeProfiles=leader?profiles.filter(p=>p.is_active!==false&&["manager","sales","agent","boss","admin"].includes(p.role)).map(p=>({id:p.id,name:p.full_name||p.email||"Сотрудник",role:p.role,email:p.email||""})):[];
+ const avitoEmployees=leader?savedRoster.map(employee=>({...employee,crm_profile_id:String(employeeMapping[String(employee.employee_id)]||"")})):[];
+ return {
+  accounts:ownAccounts.map(a=>avitoAccountView(a,profiles)),
+  calls:ownCalls.map(c=>({...c,owner_name:names.get(c.owner_id)||"Нераспределённый звонок"})).sort((a,b)=>String(b.occurred_at||"").localeCompare(String(a.occurred_at||""))),
+  employees:leader?profiles.filter(p=>p.is_active!==false).map(p=>({id:p.id,name:p.full_name||p.email,role:p.role,email:p.email||""})):[],
+  avito_employees:avitoEmployees,employee_profiles:employeeProfiles,
+  my_avito_account:!leader&&myEmployee?{employee_id:String(myEmployee.employee_id),name:String(myEmployee.name||"Сотрудник Avito"),email:String(myEmployee.email||"")}:null,
+  can_view_all:leader,integration_ready:ready,last_sync_at:state?.last_sync_at||null,
+  employee_mapping_count:leader?Object.keys(employeeMapping).length:0,
+  sync_progress:leader&&state?.sync_progress?{from:state.sync_progress.from,to:state.sync_progress.to,range_index:state.sync_progress.range_index,total_ranges:state.sync_progress.ranges?.length||0,imported_total:state.sync_progress.imported_total||0}:null,
+  integration_message:ready?"Последняя синхронизация: "+new Date(state.last_sync_at).toLocaleString("ru-RU"):"Корпоративный CallTracking ещё не синхронизирован. Нажмите «Проверить API», затем «Синхронизировать звонки»."
+ };
 }
+
 async function avitoAccountSave(sql,profile,input) {
  const label=String(input.label||"").trim().slice(0,100),username=String(input.username||"").trim().slice(0,160);
  if(!label)throw httpError("Укажите название аккаунта Авито.",400);
