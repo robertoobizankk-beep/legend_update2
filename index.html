@@ -618,7 +618,8 @@ async function autoRefreshAvitoCalls(){
   const fresh=await ydbCall({op:'avito_all'});
   avitoData=fresh;
   if(tab==='avito')renderAvito();
-  if(status)status.textContent='Автообновление · '+new Date().toLocaleTimeString('ru-RU')+(sync?.skipped?' · идёт загрузка истории':'');
+  const syncNote=sync?.reason==='initial_sync_required'?' · сначала выполните первичную синхронизацию':(sync?.skipped?' · идёт загрузка истории':'');
+  if(status)status.textContent='Автообновление · '+new Date().toLocaleTimeString('ru-RU')+syncNote;
  }catch(e){
   if(status)status.textContent='Автообновление временно недоступно';
   console.warn('Avito auto refresh:',e?.message||e);
