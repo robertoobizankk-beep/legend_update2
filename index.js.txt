@@ -2087,6 +2087,10 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
   }
 
   let progress = state.sync_progress || null;
+  // Do not start a fresh 30-day import automatically, especially after an administrator clears the call history.
+  if (mode === "auto" && !state.last_sync_at && !progress) {
+    return { ok: true, skipped: true, reason: "initial_sync_required", message: "Сначала выполните первоначальную синхронизацию вручную." };
+  }
   // Background polling must never take over a user-started historical import.
   if (mode === "auto" && progress?.history_mode) {
     return { ok: true, skipped: true, message: "Историческая загрузка выполняется вручную." };
