@@ -2396,6 +2396,16 @@ async function avitoEmployeesGet(sql, profile) {
   const state = await getDoc(sql, "avito_view_state", stateId) || { id: stateId };
   const profiles = await getCollection(sql, "profiles");
   const mapping = state.employee_profile_map || {};
+  // IDs из calls/stats могут отсутствовать в getEmployeesV1. Не теряем их:
+  // руководитель сможет явно сопоставить такой ID с профилем CRM.
+  const knownIds = new Set(employees.map(employee => String(employee.employee_id)));
+  const orphanIds = Array.isArray(state.avito_unknown_employee_ids) ? state.avito_unknown_employee_ids : [];
+  for (const rawId of orphanIds) {
+    const employeeId = String(rawId || "");
+    if (!/^\d+$/.test(employeeId) || knownIds.has(employeeId)) continue;
+    employees.push({ employee_id: employeeId, name: "ID из статистики Avito (нет в списке сотрудников)", email: "", phones: [], is_chief: false, is_unlisted: true });
+    knownIds.add(employeeId);
+  }
   const activeProfiles = profiles.filter(p => p.is_active !== false && ["manager","sales","agent","boss","admin"].includes(p.role));
   const byEmail = new Map();
   for (const p of activeProfiles) {
@@ -2426,7 +2436,10 @@ async function avitoEmployeeMapSave(sql, profile, input) {
   const state = await getDoc(sql, "avito_view_state", stateId) || { id: stateId };
   const roster = Array.isArray(state.avito_employees) ? state.avito_employees : [];
   if (!roster.length) throw httpError("Сначала нажмите «Загрузить сотрудников Avito».", 400);
-  const validIds = new Set(roster.map(employee => String(employee.employee_id)));
+  const validIds = new Set([
+    ...roster.map(employee => String(employee.employee_id)),
+    ...(Array.isArray(state.avito_unknown_employee_ids) ? state.avito_unknown_employee_ids.map(String) : [])
+  ]);
   const profiles = await getCollection(sql, "profiles");
   const profileMap = new Map(profiles.filter(p => p.is_active !== false).map(p => [String(p.id), p]));
   const rows = Array.isArray(input.mappings) ? input.mappings : [];
@@ -2566,6 +2579,19 @@ async function avitoApiDiagnostics(sql, profile) {
     || statsResponse.data?.items
     || [];
   const statsItems = Array.isArray(statsRaw) ? statsRaw : [];
+  // Запоминаем employeeId из статистики, даже если его нет в getEmployeesV1.
+  const unknownEmployeeIds = [...new Set(statsItems
+    .map(row => String(row?.employeeId ?? row?.employee_id ?? ""))
+    .filter(id => /^\d+$/.test(id) && id !== "0" && !employeeMap.has(id)))];
+  if (unknownEmployeeIds.length) {
+    const latestState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
+    const savedIds = Array.isArray(latestState.avito_unknown_employee_ids) ? latestState.avito_unknown_employee_ids.map(String) : [];
+    await putDoc(sql, "avito_view_state", "corporate_calltracking", {
+      ...latestState, id: "corporate_calltracking",
+      avito_unknown_employee_ids: [...new Set([...savedIds, ...unknownEmployeeIds])],
+      avito_unknown_employee_ids_updated_at: new Date().toISOString()
+    });
+  }
   const dayItemEmployees = new Map();
   for (const row of statsItems) {
     const itemId = String(row?.itemId ?? row?.item_id ?? "");
@@ -2625,8 +2651,8 @@ async function avitoApiDiagnostics(sql, profile) {
     linkOk = false;
     linkMessage = "Звонки получены (" + calls.length + "), но дневная статистика не вернула пары itemId + employeeId + date.";
   } else {
-    linkOk = mappedCalls > 0 && employeeMap.size > 0 && employeeNotInHierarchy === 0;
-    linkMessage = "Звонков в выборке: " + calls.length + "; с itemId: " + withItemId + "; сопоставлено по itemId и дате звонка: " + mappedCalls + "; без itemId: " + noItemId + "; нет совпадения в дневной статистике: " + noStatsMatch + "; неоднозначных: " + ambiguous + "; employeeId не найден в иерархии: " + employeeNotInHierarchy + ". Это атрибуция Avito по статистике на дату звонка, а не поле employeeId внутри CallTracking-записи.";
+    linkOk = mappedCalls > 0;
+    linkMessage = "Звонков в выборке: " + calls.length + "; с itemId: " + withItemId + "; сопоставлено по itemId и дате звонка: " + mappedCalls + "; без itemId: " + noItemId + "; нет совпадения в дневной статистике: " + noStatsMatch + "; неоднозначных: " + ambiguous + "; employeeId не найден в иерархии: " + employeeNotInHierarchy + ". Это атрибуция Avito по статистике на дату звонка, а не поле employeeId внутри CallTracking-записи." + (employeeNotInHierarchy ? " Неизвестные ID сохранены в списке сопоставления сотрудников CRM." : " Все employeeId присутствуют в списке иерархии.");
     if (examples.length) linkMessage += " Примеры: " + examples.map(example => example.date + " · " + example.item_id + " → " + example.employee_name + " (ID " + example.employee_id + ")").join("; ") + ".";
     if (!mappedCalls) linkMessage += " Автоматическое распределение пока нельзя считать подтверждённым.";
   }
