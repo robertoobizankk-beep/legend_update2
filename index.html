@@ -640,7 +640,7 @@ function subscribe(){
       ydbSyncTimer=setInterval(()=>refreshAll(),60000);
       avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
       checkAvitoUnread();
-      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),60000);
+      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),30000);
     }
   };
   ydbVisibilityHandler=syncVisible;
@@ -2176,7 +2176,7 @@ async function loadAvitoMessenger(force=false){
 }
 async function checkAvitoUnread(){
  if(avmUnreadCheckPromise||!profile||document.visibilityState!=='visible')return avmUnreadCheckPromise;
- if(Date.now()-avmUnreadCheckedAt<45000)return;
+ if(Date.now()-avmUnreadCheckedAt<25000)return;
  avmUnreadCheckPromise=(async()=>{
   try{const result=await ydbCall({op:'avito_messenger_chats',summary_only:true});avmUnreadCheckedAt=Date.now();avmSetUnreadBadge(result.new_unread_count||0);}
   catch(e){console.warn('Avito unread check:',e?.message||e)}
