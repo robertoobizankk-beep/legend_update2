@@ -2637,35 +2637,27 @@ async function avitoApiDiagnostics(sql, profile) {
   if (!isLeader(profile)) throw httpError("Проверять доступы Авито может только руководитель или БОСС.", 403);
   const { clientId, clientSecret } = await getAvitoCredentials();
   if (!clientId || !clientSecret) throw httpError("Задайте AVITO_CLIENT_ID и AVITO_CLIENT_SECRET в переменных окружения Cloud Function.", 503);
-  let tokenResponse;
-  try {
-    tokenResponse = await fetch("https://api.avito.ru/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
-      body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
-      signal: AbortSignal.timeout(15000)
-    });
-  } catch { throw httpError("Не удалось связаться с сервером авторизации Авито.", 502); }
+  const tokenResponse = await fetch("https://api.avito.ru/token", {
+    method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: clientId, client_secret: clientSecret }),
+    signal: AbortSignal.timeout(15000)
+  });
   if (!tokenResponse.ok) throw httpError("Авито отклонило авторизацию (HTTP " + tokenResponse.status + "). Проверьте ключи приложения.", 502);
-  let tokenData;
-  try { tokenData = await tokenResponse.json(); } catch { throw httpError("Авито вернул некорректный ответ авторизации.", 502); }
+  const tokenData = await tokenResponse.json().catch(() => ({}));
   const accessToken = String(tokenData?.access_token || "");
-  if (!accessToken) throw httpError("Авито не вернул access_token.", 502);
+  if (!accessToken) throw httpError("Авито не вернул токен доступа.", 502);
 
   const results = [];
   const request = async (key, label, path, method = "GET", body = null, extraHeaders = {}) => {
     try {
       const response = await fetch("https://api.avito.ru" + path, {
-        method,
-        headers: { "Authorization": "Bearer " + accessToken, "Accept": "application/json", ...(body ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-        signal: AbortSignal.timeout(20000)
+        method, headers: { "Authorization": "Bearer " + accessToken, "Accept": "application/json", ...(body ? { "Content-Type": "application/json" } : {}), ...extraHeaders },
+        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000)
       });
-      const raw = await response.text();
-      let data = null;
+      const raw = await response.text(); let data = null;
       try { data = raw ? JSON.parse(raw) : null; } catch {}
       const message = data?.error?.message || data?.message || data?.error_description || "";
-      results.push({ key, label, ok: response.ok, http_status: response.status, message: String(message).slice(0, 180) });
+      results.push({ key, label, ok: response.ok, http_status: response.status, message: String(message).slice(0, 240) });
       return { ok: response.ok, status: response.status, data };
     } catch (error) {
       results.push({ key, label, ok: false, http_status: 0, message: error?.name === "TimeoutError" ? "Тайм-аут запроса" : "Сетевая ошибка" });
@@ -2673,159 +2665,120 @@ async function avitoApiDiagnostics(sql, profile) {
     }
   };
 
-  const now = new Date();
-  const dateTo = now.toISOString().slice(0, 10);
-  const dateFromDate = new Date(now.getTime() - 6 * 86400000);
-  const dateFrom = dateFromDate.toISOString().slice(0, 10);
+  const now = new Date(), dateTo = now.toISOString().slice(0, 10);
+  const dateFrom = new Date(now.getTime() - 6 * 86400000).toISOString().slice(0, 10);
   const callDateFrom = new Date(now.getTime() - 7 * 86400000).toISOString();
-  const self = await request("user_info", "Информация о корпоративном аккаунте", "/core/v1/accounts/self");
+  const self = await request("user_info", "Аккаунт, от имени которого выдан токен", "/core/v1/accounts/self");
   const userId = self.ok ? String(self.data?.id || "") : "";
-  await request("account_hierarchy", "Статус в иерархии аккаунтов", "/checkAhUserV2");
-  const hierarchy = await request("account_hierarchy_info", "Информация об иерархии", "/getAhInfoV1");
-  const employeesResponse = hierarchy.ok
-    ? await request("hierarchy_employees", "Список сотрудников иерархии", "/getEmployeesV1")
-    : { ok: false, data: null };
+  const savedState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
+  const savedId = String(savedState.avito_account_id || "");
+  results.push({ key: "account_id_consistency", label: "Сверка ID аккаунта CRM и фактического аккаунта токена", ok: !!userId && (!savedId || savedId === userId), http_status: self.status || null,
+    message: userId ? (savedId ? (savedId === userId ? "Совпадает: " + userId : "НЕ СОВПАДАЕТ: в CRM " + savedId + ", токен " + userId + ".") : "В CRM ID не сохранён; фактический ID токена: " + userId + ".") : "Не удалось получить ID через accounts/self." });
 
-  const employeesRaw = employeesResponse.data?.employees
-    || employeesResponse.data?.result?.employees
-    || employeesResponse.data?.result
-    || employeesResponse.data;
-  const employees = Array.isArray(employeesRaw) ? employeesRaw : [];
+  const ah = await request("account_hierarchy_info", "Полная информация о статусе аккаунта в иерархии", "/getAhInfoV1");
+  const ahData = ah.data || {}, isCompany = ahData?.company?.isCompany === true;
+  const links = Array.isArray(ahData?.employees) ? ahData.employees : [];
+  const companyIds = [...new Set(links.map(x => String(x?.avitoCompanyId || "")).filter(x => /^\d+$/.test(x)))];
+  const ownEmployeeIds = [...new Set(links.map(x => String(x?.employeeId || "")).filter(x => /^\d+$/.test(x)))];
+  const contextOk = ah.ok && (isCompany || companyIds.length === 1);
+  const contextMessage = isCompany ? "Токен относится к аккаунту компании: isCompany=true."
+    : companyIds.length === 1 ? "Текущий аккаунт — сотрудник/участник компании " + companyIds[0] + "; employeeId: " + (ownEmployeeIds.join(", ") || "не возвращён") + "."
+    : companyIds.length > 1 ? "Найдено несколько компаний: " + companyIds.join(", ") + ". Автоматический выбор запрещён."
+    : ah.ok ? "Ответ получен, но isCompany и avitoCompanyId не определяют корпоративный контекст." : "Не удалось получить сведения об иерархии; проверьте доступ и тариф.";
+  results.push({ key: "account_hierarchy_context", label: "Корпоративный контекст и employeeId текущего аккаунта", ok: contextOk, http_status: ah.status || null, message: contextMessage });
+
+  const check = await request("account_hierarchy_legacy_check", "Дополнительная проверка иерархии", "/checkAhUserV2");
+  if (check.ok) {
+    const flags = ["isCompany", "isChief", "isEmployee"].filter(k => check.data?.[k] !== undefined).map(k => k + "=" + check.data[k]);
+    const row = results.find(x => x.key === "account_hierarchy_legacy_check");
+    if (row) row.message = flags.join(", ") || "Метод доступен; флаги не найдены в корне ответа.";
+  }
+
+  const employeeHeaders = (!isCompany && companyIds.length === 1) ? { "X-Employee-Of": companyIds[0] } : {};
+  const shouldReadEmployees = ah.ok && (isCompany || companyIds.length === 1);
+  const employeeResponse = shouldReadEmployees
+    ? await request("hierarchy_employees", "Список сотрудников корпоративной иерархии", "/getEmployeesV1", "GET", null, employeeHeaders)
+    : { ok: false, status: 0, data: null };
+  if (!shouldReadEmployees) results.push({ key: "hierarchy_employees", label: "Список сотрудников корпоративной иерархии", ok: false, http_status: null, message: "Пропущено: корпоративный контекст не определён однозначно." });
+  const rawEmployees = employeeResponse.data?.employees || employeeResponse.data?.result?.employees || employeeResponse.data?.result || employeeResponse.data;
+  const employees = Array.isArray(rawEmployees) ? rawEmployees : [];
   const employeeMap = new Map();
-  for (const employee of employees) {
-    const id = String(employee?.employeeId ?? employee?.employee_id ?? employee?.id ?? "");
-    if (id) employeeMap.set(id, String(employee?.name || employee?.fullName || employee?.email || ("Сотрудник " + id)));
+  for (const e of employees) {
+    const id = String(e?.employeeId ?? e?.employee_id ?? e?.id ?? "");
+    if (id) employeeMap.set(id, String(e?.name || e?.fullName || e?.email || ("Сотрудник " + id)));
   }
-  const employeeResult = results.find(item => item.key === "hierarchy_employees");
-  if (employeeResult?.ok) employeeResult.message = "Получено сотрудников: " + employees.length + (employees.length ? ". Список доступен для сопоставления." : ". Проверьте структуру ответа и доступ к иерархии.");
+  const employeeResult = results.find(x => x.key === "hierarchy_employees");
+  if (employeeResult?.ok) employeeResult.message = "Получено сотрудников: " + employees.length + (employeeHeaders["X-Employee-Of"] ? "; использован X-Employee-Of=" + employeeHeaders["X-Employee-Of"] : "; запрос от имени компании.") + (employees.length ? "." : "; список пуст — проверьте роль, тариф и настройки иерархии.");
 
-  const statsResponse = userId
-    ? await request("calls_stats", "Агрегированная статистика звонков по объявлениям и сотрудникам", "/core/v1/accounts/" + encodeURIComponent(userId) + "/calls/stats/", "POST", { dateFrom, dateTo })
-    : { ok: false, data: null };
-  if (!userId) results.push({ key: "calls_stats", label: "Агрегированная статистика звонков по объявлениям и сотрудникам", ok: false, http_status: 0, message: "Не удалось получить ID главного аккаунта." });
-
-  const callTrackingState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
-  const diagnosticsLock = Date.parse(callTrackingState.sync_lock_until || "");
-  if (Number.isFinite(diagnosticsLock) && diagnosticsLock > Date.now()) {
-    throw httpError("Сейчас выполняется импорт звонков. Диагностику CallTracking можно запустить после завершения импорта.", 409);
+  const stats = userId ? await request("calls_stats", "Статистика звонков по объявлениям и сотрудникам", "/core/v1/accounts/" + encodeURIComponent(userId) + "/calls/stats/", "POST", { dateFrom, dateTo }) : { ok: false, status: 0, data: null };
+  if (!userId) results.push({ key: "calls_stats", label: "Статистика звонков по объявлениям и сотрудникам", ok: false, http_status: null, message: "Не удалось определить ID аккаунта." });
+  const rawStats = stats.data?.result?.items || stats.data?.items || [], statsItems = Array.isArray(rawStats) ? rawStats : [];
+  const statsIds = [...new Set(statsItems.map(x => String(x?.employeeId ?? x?.employee_id ?? "")).filter(x => /^\d+$/.test(x) && x !== "0"))];
+  const foundIds = statsIds.filter(id => employeeMap.has(id)), unknownIds = statsIds.filter(id => !employeeMap.has(id));
+  if (unknownIds.length) {
+    const latest = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
+    const previous = Array.isArray(latest.avito_unknown_employee_ids) ? latest.avito_unknown_employee_ids.map(String) : [];
+    await putDoc(sql, "avito_view_state", "corporate_calltracking", { ...latest, id: "corporate_calltracking", avito_unknown_employee_ids: [...new Set([...previous, ...unknownIds])], avito_unknown_employee_ids_updated_at: new Date().toISOString() });
   }
-  const lastCallTrackingRequest = Date.parse(callTrackingState.last_calltracking_request_at || "");
-  const callTrackingWait = Number.isFinite(lastCallTrackingRequest) ? Math.max(0, 12500 - (Date.now() - lastCallTrackingRequest)) : 0;
-  if (callTrackingWait) await new Promise(resolve => setTimeout(resolve, callTrackingWait));
-  const callTrackingResponse = await request(
-    "calltracking_calls_sample",
-    "Примеры звонков CallTracking за 7 дней",
-    "/calltracking/v1/getCalls/",
-    "POST",
-    { dateTimeFrom: callDateFrom, dateTimeTo: now.toISOString(), limit: 100, offset: 0 }
-  );
-  await putDoc(sql, "avito_view_state", "corporate_calltracking", {
-    ...callTrackingState, id: "corporate_calltracking", last_calltracking_request_at: new Date().toISOString()
-  });
+  results.push({ key: "employee_id_crosscheck", label: "Сверка employeeId статистики с корпоративным списком", ok: stats.ok && unknownIds.length === 0, http_status: stats.status || null,
+    message: "Уникальных ID в статистике: " + statsIds.length + "; найдено в списке: " + foundIds.length + "; отсутствует: " + unknownIds.length + (unknownIds.length ? ". Неизвестные ID: " + unknownIds.join(", ") + ". Сохранены для ручной сверки." : ". Все ID найдены.") });
 
-  // Статистика Авито агрегирована по дням, но содержит пару itemId + employeeId.
-  // Сопоставляем только однозначные пары и ничего не переназначаем в аккаунте.
-  const statsRaw = statsResponse.data?.result?.items
-    || statsResponse.data?.items
-    || [];
-  const statsItems = Array.isArray(statsRaw) ? statsRaw : [];
-  // Запоминаем employeeId из статистики, даже если его нет в getEmployeesV1.
-  const unknownEmployeeIds = [...new Set(statsItems
-    .map(row => String(row?.employeeId ?? row?.employee_id ?? ""))
-    .filter(id => /^\d+$/.test(id) && id !== "0" && !employeeMap.has(id)))];
-  if (unknownEmployeeIds.length) {
-    const latestState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
-    const savedIds = Array.isArray(latestState.avito_unknown_employee_ids) ? latestState.avito_unknown_employee_ids.map(String) : [];
-    await putDoc(sql, "avito_view_state", "corporate_calltracking", {
-      ...latestState, id: "corporate_calltracking",
-      avito_unknown_employee_ids: [...new Set([...savedIds, ...unknownEmployeeIds])],
-      avito_unknown_employee_ids_updated_at: new Date().toISOString()
-    });
-  }
-  const dayItemEmployees = new Map();
-  for (const row of statsItems) {
-    const itemId = String(row?.itemId ?? row?.item_id ?? "");
-    const employeeId = String(row?.employeeId ?? row?.employee_id ?? "");
-    if (!itemId || itemId === "0" || !employeeId) continue;
-    for (const day of (Array.isArray(row?.days) ? row.days : [])) {
-      const date = String(day?.date || "").slice(0, 10);
-      if (!date || Number(day?.calls || 0) <= 0) continue;
-      const key = date + "|" + itemId;
-      if (!dayItemEmployees.has(key)) dayItemEmployees.set(key, new Set());
-      dayItemEmployees.get(key).add(employeeId);
-    }
-  }
+  results.push({ key: "employee_items", label: "Проверка объявлений по сотрудникам", ok: null, http_status: null, message: "Не запускалась: listItemsByEmployeeIdV1 требует обязательный categoryId. CRM не подставляет случайную категорию; для проверки нужен реальный categoryId объявления." });
 
-  const callRaw = callTrackingResponse.data?.calls
-    || callTrackingResponse.data?.result?.calls
-    || (Array.isArray(callTrackingResponse.data) ? callTrackingResponse.data : []);
-  const calls = Array.isArray(callRaw) ? callRaw : [];
-  const callTrackingError = callTrackingResponse.data?.error;
-  const callTrackingHasApiError = callTrackingError && (
-    (callTrackingError.code !== undefined && Number(callTrackingError.code) !== 0)
-    || (callTrackingError.message && String(callTrackingError.message).trim())
-  );
-  let withItemId = 0, mappedCalls = 0, noItemId = 0, noStatsMatch = 0, ambiguous = 0, employeeNotInHierarchy = 0;
-  const examples = [];
-  if (calls.length && !callTrackingHasApiError) {
-    for (const call of calls) {
-      const itemId = String(call?.itemId ?? call?.item_id ?? "");
-      if (!itemId || itemId === "0") { noItemId++; continue; }
-      withItemId++;
-      const date = String(call?.callTime || call?.call_time || "").slice(0, 10);
-      const ids = dayItemEmployees.get(date + "|" + itemId);
-      if (!ids || !ids.size) { noStatsMatch++; continue; }
-      const positiveIds = [...ids].filter(id => id !== "0");
-      if (positiveIds.length !== 1 || ids.has("0")) { ambiguous++; continue; }
-      const employeeId = positiveIds[0];
-      mappedCalls++;
-      const employeeName = employeeMap.get(employeeId);
-      if (!employeeName) employeeNotInHierarchy++;
-      if (examples.length < 8 && !examples.some(example => example.item_id === itemId)) {
-        examples.push({ item_id: itemId, employee_id: employeeId, employee_name: employeeName || "Не найден в списке сотрудников", date });
+  const callState = await getDoc(sql, "avito_view_state", "corporate_calltracking") || { id: "corporate_calltracking" };
+  const lock = Date.parse(callState.sync_lock_until || "");
+  if (Number.isFinite(lock) && lock > Date.now()) {
+    results.push({ key: "calltracking_calls_sample", label: "Примеры звонков CallTracking за 7 дней", ok: null, http_status: 409, message: "Пропущено: выполняется импорт звонков. Повторите после завершения." });
+  } else {
+    const last = Date.parse(callState.last_calltracking_request_at || ""), wait = Number.isFinite(last) ? Math.max(0, 12500 - (Date.now() - last)) : 0;
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    const ct = await request("calltracking_calls_sample", "Примеры звонков CallTracking за 7 дней", "/calltracking/v1/getCalls/", "POST", { dateTimeFrom: callDateFrom, dateTimeTo: now.toISOString(), limit: 100, offset: 0 });
+    await putDoc(sql, "avito_view_state", "corporate_calltracking", { ...callState, id: "corporate_calltracking", last_calltracking_request_at: new Date().toISOString() });
+    const rawCalls = ct.data?.calls || ct.data?.result?.calls || (Array.isArray(ct.data) ? ct.data : []), calls = Array.isArray(rawCalls) ? rawCalls : [];
+    const dayMap = new Map();
+    for (const row of statsItems) {
+      const itemId = String(row?.itemId ?? row?.item_id ?? ""), employeeId = String(row?.employeeId ?? row?.employee_id ?? "");
+      if (!itemId || itemId === "0" || !employeeId) continue;
+      for (const day of (Array.isArray(row?.days) ? row.days : [])) {
+        const date = String(day?.date || "").slice(0, 10);
+        if (!date || Number(day?.calls || 0) <= 0) continue;
+        const key = date + "|" + itemId;
+        if (!dayMap.has(key)) dayMap.set(key, new Set());
+        dayMap.get(key).add(employeeId);
       }
     }
+    let withItem = 0, mapped = 0, noItem = 0, noMatch = 0, ambiguous = 0, missing = 0;
+    const examples = [];
+    for (const call of calls) {
+      const itemId = String(call?.itemId ?? call?.item_id ?? "");
+      if (!itemId || itemId === "0") { noItem++; continue; }
+      withItem++;
+      const date = String(call?.callTime || call?.call_time || "").slice(0, 10), ids = dayMap.get(date + "|" + itemId);
+      if (!ids?.size) { noMatch++; continue; }
+      const positive = [...ids].filter(id => id !== "0");
+      if (positive.length !== 1 || ids.has("0")) { ambiguous++; continue; }
+      const id = positive[0]; mapped++;
+      const name = employeeMap.get(id); if (!name) missing++;
+      if (examples.length < 8 && !examples.some(x => x.item_id === itemId)) examples.push({ item_id: itemId, employee_id: id, employee_name: name || "Не найден в списке сотрудников", date });
+    }
+    const apiErr = ct.data?.error, hasApiErr = apiErr && ((apiErr.code !== undefined && Number(apiErr.code) !== 0) || (apiErr.message && String(apiErr.message).trim()));
+    let linkOk = null, message = "";
+    if (!ct.ok || !stats.ok) { linkOk = false; message = "Не удалось получить одновременно звонки CallTracking и статистику сотрудников."; }
+    else if (hasApiErr) { linkOk = false; message = "CallTracking вернул ошибку: " + String(apiErr.message || "код " + apiErr.code).slice(0, 150); }
+    else if (!calls.length) message = "За последние 7 дней звонки не получены; связку проверить нельзя.";
+    else if (!statsItems.length) { linkOk = false; message = "Звонки получены (" + calls.length + "), но статистика не вернула пары itemId + employeeId + date."; }
+    else {
+      linkOk = mapped > 0;
+      message = "Звонков: " + calls.length + "; с itemId: " + withItem + "; сопоставлено по itemId и дате: " + mapped + "; без itemId: " + noItem + "; без совпадения: " + noMatch + "; неоднозначных: " + ambiguous + "; employeeId не найден в списке: " + missing + ".";
+      if (examples.length) message += " Примеры: " + examples.map(x => x.date + " · объявление " + x.item_id + " → " + x.employee_name + " (ID " + x.employee_id + ")").join("; ") + ".";
+    }
+    results.push({ key: "call_employee_link", label: "Связка звонок → объявление → сотрудник по дате", ok: linkOk, http_status: ct.status || stats.status || null, message });
   }
-  let linkOk = null;
-  let linkMessage = "";
-  if (!callTrackingResponse.ok || !statsResponse.ok) {
-    linkOk = false;
-    linkMessage = "Не удалось получить одновременно звонки CallTracking и дневную статистику по сотрудникам. Сопоставление не подтверждено.";
-  } else if (callTrackingHasApiError) {
-    linkOk = false;
-    linkMessage = "CallTracking вернул ошибку API: " + String(callTrackingError?.message || "код " + callTrackingError?.code).slice(0, 150);
-  } else if (!calls.length) {
-    linkOk = null;
-    linkMessage = "API доступны, но за последние 7 дней не получено ни одного звонка. Проверить связь звонка с сотрудником пока невозможно.";
-  } else if (!statsItems.length) {
-    linkOk = false;
-    linkMessage = "Звонки получены (" + calls.length + "), но дневная статистика не вернула пары itemId + employeeId + date.";
-  } else {
-    linkOk = mappedCalls > 0;
-    linkMessage = "Звонков в выборке: " + calls.length + "; с itemId: " + withItemId + "; сопоставлено по itemId и дате звонка: " + mappedCalls + "; без itemId: " + noItemId + "; нет совпадения в дневной статистике: " + noStatsMatch + "; неоднозначных: " + ambiguous + "; employeeId не найден в иерархии: " + employeeNotInHierarchy + ". Это атрибуция Avito по статистике на дату звонка, а не поле employeeId внутри CallTracking-записи." + (employeeNotInHierarchy ? " Неизвестные ID сохранены в списке сопоставления сотрудников CRM." : " Все employeeId присутствуют в списке иерархии.");
-    if (examples.length) linkMessage += " Примеры: " + examples.map(example => example.date + " · " + example.item_id + " → " + example.employee_name + " (ID " + example.employee_id + ")").join("; ") + ".";
-    if (!mappedCalls) linkMessage += " Автоматическое распределение пока нельзя считать подтверждённым.";
-  }
-  results.push({
-    key: "call_employee_link",
-    label: "Связка звонок → объявление → сотрудник по дате",
-    ok: linkOk,
-    http_status: callTrackingResponse.status || statsResponse.status || null,
-    message: linkMessage
-  });
 
-  const cpaFrom = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  await request("cpa_calls", "Детализация звонков CPA", "/cpa/v2/callsByTime", "POST", { dateTimeFrom: cpaFrom, limit: 1, offset: 0 }, { "X-Source": "LEGENDIZ-CRM" });
-  results.push({ key: "ads_api", label: "API Авито Реклама", ok: null, http_status: null, message: "Не проверен: для этого API нужен отдельный accountID рекламного кабинета; ID пользователя Avito вместо него использовать нельзя." });
-  return {
-    ok: true,
-    checked_at: now.toISOString(),
-    account_id: userId || null,
-    results,
-    message: "Проверка завершена. Все запросы были только на чтение; объявления, привязки сотрудников и записи CRM не изменялись."
-  };
+  return { ok: true, checked_at: now.toISOString(), account_id: userId || null,
+    hierarchy: { is_company: isCompany, linked_company_ids: companyIds, employee_ids_for_current_account: ownEmployeeIds, employee_count: employees.length, stats_employee_ids: statsIds, unknown_employee_ids: unknownIds },
+    results, message: "Диагностика завершена. Проверки только на чтение; объявления, сотрудники, назначения и звонки не изменялись. X-Employee-Of передаётся только при единственной подтверждённой связи текущего аккаунта с компанией." };
 }
-
 
 
 // LEGENDIZ Avito Messenger integration.
