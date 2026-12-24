@@ -3172,21 +3172,103 @@ async function avitoMessengerAuthorizeChat(sql, profile, chatId, shared = null) 
   return { auth, detail, itemId, ownerId, sellerUserId: ownerInfo.sellerUserId, ownerSource: ownerInfo.ownerSource };
 }
 
+function avitoMessengerMessageTimestamp(message) {
+  const value = message?.created || message?.created_at || message?.timestamp || 0;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) && numeric > 0 ? (numeric < 1000000000000 ? numeric * 1000 : numeric) : (Date.parse(String(value)) || 0);
+}
+function avitoMessengerHistoryDocId(chatId) { return "messenger_history_" + encodeURIComponent(String(chatId)); }
+async function avitoMessengerFetchMessages(auth, chatId, offset = 0) {
+  const path = "/messenger/v3/accounts/" + encodeURIComponent(auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/?limit=100&offset=" + Number(offset || 0);
+  return avitoMessengerMessagesArray(await avitoMessengerRequest(auth, path));
+}
 async function avitoMessengerGetMessages(sql, profile, input) {
   const chatId = String(input.chat_id || "");
   const access = await avitoMessengerAuthorizeChat(sql, profile, chatId);
-  const path = "/messenger/v3/accounts/" + encodeURIComponent(access.auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/?limit=100&offset=0";
-  const data = await avitoMessengerRequest(access.auth, path);
-  const messages = avitoMessengerMessagesArray(data);
+  const historyState = await getDoc(sql, "avito_view_state", "messenger_history_state") || {};
+  const historyDoc = await getDoc(sql, "avito_view_state", avitoMessengerHistoryDocId(chatId));
+  let messages = Array.isArray(historyDoc?.messages) ? historyDoc.messages : [];
+  if (!messages.length) {
+    messages = await avitoMessengerFetchMessages(access.auth, chatId, 0);
+    const clearedAt = Number(historyState.history_cleared_at || 0);
+    if (clearedAt) messages = messages.filter(m => avitoMessengerMessageTimestamp(m) > clearedAt);
+    const docId = avitoMessengerHistoryDocId(chatId);
+    await putDoc(sql, "avito_view_state", docId, { id: docId, chat_id: chatId, messages, updated_at: new Date().toISOString(), imported_count: messages.length });
+  }
   const users = Array.isArray(access.detail?.users) ? access.detail.users : [];
-  return {
-    ok: true, chat: {
-      id: chatId, item_id: access.itemId || null, owner_id: access.ownerId || null,
-      title: String(access.detail?.context?.value?.title || access.detail?.title || access.detail?.item?.title || ""),
-      client_name: String(users.find(u => String(u?.id || "") !== access.auth.userId)?.name || users[0]?.name || "Клиент Avito")
-    },
-    messages
-  };
+  return { ok: true, chat: {
+    id: chatId, item_id: access.itemId || null, owner_id: access.ownerId || null,
+    title: String(access.detail?.context?.value?.title || access.detail?.title || access.detail?.item?.title || ""),
+    client_name: String(users.find(u => String(u?.id || "") !== access.auth.userId)?.name || users[0]?.name || "Клиент Avito")
+  }, messages };
+}
+async function avitoMessengerSyncMessages(sql, profile, input = {}) {
+  const fullHistory = input.full_history === true;
+  if (fullHistory && profile.role !== "boss") throw httpError("Полную загрузку истории может запускать только БОСС.", 403);
+  const syncId = "messenger_history_state";
+  const syncState = await getDoc(sql, "avito_view_state", syncId) || { id: syncId };
+  const now = Date.now();
+  if (!fullHistory && Number(syncState.auto_lock_until || 0) > now) return { ok: true, skipped: true, new_messages: 0, changed_chat_ids: [] };
+  if (!fullHistory) await putDoc(sql, "avito_view_state", syncId, { ...syncState, id: syncId, auto_lock_until: now + 15000 });
+  try {
+    const listed = await avitoMessengerListChats(sql, profile, {});
+    const auth = await avitoMessengerCredentials(profile);
+    const clearedAt = fullHistory ? 0 : Number(syncState.history_cleared_at || 0);
+    let newMessages = 0;
+    const changedChatIds = [];
+    for (const chat of listed.chats || []) {
+      const chatId = String(chat.id || "");
+      if (!chatId) continue;
+      const docId = avitoMessengerHistoryDocId(chatId);
+      const oldDoc = await getDoc(sql, "avito_view_state", docId) || { messages: [] };
+      const oldMessages = Array.isArray(oldDoc.messages) ? oldDoc.messages : [];
+      const knownIds = new Set(oldMessages.map(m => String(m?.id || m?.message_id || m?.messageId || "")).filter(Boolean));
+      let fetched = [];
+      const maxPages = fullHistory ? 50 : 1;
+      for (let page = 0; page < maxPages; page++) {
+        const batch = await avitoMessengerFetchMessages(auth, chatId, page * 100);
+        if (!batch.length) break;
+        fetched.push(...batch);
+        if (!fullHistory || batch.length < 100) break;
+      }
+      const eligible = fetched.filter(m => !clearedAt || avitoMessengerMessageTimestamp(m) > clearedAt);
+      const additions = eligible.filter(m => {
+        const id = String(m?.id || m?.message_id || m?.messageId || "");
+        return id ? !knownIds.has(id) : !oldMessages.some(old => JSON.stringify(old) === JSON.stringify(m));
+      });
+      if (additions.length || (fullHistory && !oldMessages.length && eligible.length)) {
+        const unique = new Map();
+        for (const message of [...oldMessages, ...additions]) {
+          const id = String(message?.id || message?.message_id || message?.messageId || "");
+          unique.set(id || JSON.stringify(message), message);
+        }
+        const allMessages = [...unique.values()].sort((a,b) => avitoMessengerMessageTimestamp(a)-avitoMessengerMessageTimestamp(b));
+        await putDoc(sql, "avito_view_state", docId, { id: docId, chat_id: chatId, messages: allMessages, updated_at: new Date().toISOString(), imported_count: allMessages.length });
+        newMessages += additions.length;
+        changedChatIds.push(chatId);
+      }
+    }
+    await putDoc(sql, "avito_view_state", syncId, { ...syncState, id: syncId, auto_lock_until: 0, last_sync_at: new Date().toISOString(), history_cleared_at: fullHistory ? 0 : Number(syncState.history_cleared_at || 0), last_imported_messages: newMessages });
+    return { ok: true, new_messages: newMessages, changed_chat_ids: changedChatIds, chats_checked: (listed.chats || []).length, full_history: fullHistory };
+  } catch (error) {
+    const latest = await getDoc(sql, "avito_view_state", syncId) || syncState;
+    await putDoc(sql, "avito_view_state", syncId, { ...latest, id: syncId, auto_lock_until: 0 });
+    throw error;
+  }
+}
+async function avitoMessengerClearHistory(sql, profile) {
+  if (profile.role !== "boss") throw httpError("Очищать историю сообщений может только БОСС.", 403);
+  const docs = await getCollection(sql, "avito_view_state");
+  const historyDocs = docs.filter(doc => String(doc.id || "").startsWith("messenger_history_") && doc.id !== "messenger_history_state");
+  for (const doc of historyDocs) await deleteDoc(sql, "avito_view_state", doc.id);
+  const syncId = "messenger_history_state";
+  await putDoc(sql, "avito_view_state", syncId, { id: syncId, history_cleared_at: Date.now(), auto_lock_until: 0, cleared_at: new Date().toISOString(), cleared_by: String(profile.id) });
+  await addRecord(sql, "audit_log", {
+    entity_type: "avito_messenger_history", entity_id: "all", action: "clear_crm_history",
+    actor_id: profile.id, actor_role: profile.role, occurred_at: new Date().toISOString(),
+    details: "Очищена история переписок Avito только в LEGENDIZ CRM; сообщения в Avito не удалялись."
+  });
+  return { ok: true, deleted_chats: historyDocs.length, message: "История переписок очищена только в CRM." };
 }
 
 async function avitoMessengerSendMessage(sql, profile, input) {
@@ -3207,40 +3289,6 @@ async function avitoMessengerSendMessage(sql, profile, input) {
     details: "Отправлено сообщение Avito (" + text.length + " символов)."
   });
   return { ok: true, message: data };
-}
-
-async function avitoMessengerDeleteMessage(sql, profile, input) {
-  const chatId = String(input.chat_id || "");
-  const messageId = String(input.message_id || "");
-  if (!messageId) throw httpError("Не указан ID сообщения.", 400);
-  const access = await avitoMessengerAuthorizeChat(sql, profile, chatId);
-  const path = "/messenger/v3/accounts/" + encodeURIComponent(access.auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/?limit=100&offset=0";
-  const data = await avitoMessengerRequest(access.auth, path);
-  const messages = avitoMessengerMessagesArray(data);
-  const target = messages.find(message => String(message?.id || message?.message_id || message?.messageId || "") === messageId);
-  if (!target) throw httpError("Сообщение не найдено в последней загруженной истории чата. Обновите переписку.", 404);
-  if (String(target.direction || "").toLowerCase() !== "out" || String(target.type || "").toLowerCase() === "system") {
-    throw httpError("Можно удалять только собственные отправленные сообщения.", 403);
-  }
-  const createdValue = target.created || target.created_at || target.timestamp || 0;
-  const rawCreated = Number(createdValue);
-  const createdAt = Number.isFinite(rawCreated) && rawCreated > 0
-    ? (rawCreated < 1000000000000 ? rawCreated * 1000 : rawCreated)
-    : (Date.parse(String(createdValue)) || 0);
-  if (!createdAt || Date.now() < createdAt || Date.now() - createdAt > 60 * 60 * 1000) {
-    throw httpError("Avito разрешает удалять отправленное сообщение только в течение часа после отправки.", 409);
-  }
-  await avitoMessengerRequest(
-    access.auth,
-    "/messenger/v1/accounts/" + encodeURIComponent(access.auth.userId) + "/chats/" + encodeURIComponent(chatId) + "/messages/" + encodeURIComponent(messageId),
-    "POST"
-  );
-  await addRecord(sql, "audit_log", {
-    entity_type: "avito_message", entity_id: chatId, action: "delete",
-    actor_id: profile.id, actor_role: profile.role, occurred_at: new Date().toISOString(),
-    details: "Удалено собственное сообщение Avito в пределах разрешённого срока."
-  });
-  return { ok: true, message: "Сообщение удалено в Avito." };
 }
 
 async function avitoMessengerMarkRead(sql, profile, input) {
@@ -3422,7 +3470,8 @@ export async function handler(event) {
     if (input.op === "avito_messenger_chats") return response(200, await avitoMessengerListChats(sql, profile, input), event);
     if (input.op === "avito_messenger_messages") return response(200, await avitoMessengerGetMessages(sql, profile, input), event);
     if (input.op === "avito_messenger_send") return response(200, await avitoMessengerSendMessage(sql, profile, input), event);
-    if (input.op === "avito_messenger_delete_message") return response(200, await avitoMessengerDeleteMessage(sql, profile, input), event);
+     if (input.op === "avito_messenger_sync_messages") return response(200, await avitoMessengerSyncMessages(sql, profile, input), event);
+     if (input.op === "avito_messenger_clear_history") return response(200, await avitoMessengerClearHistory(sql, profile), event);
     if (input.op === "avito_messenger_mark_read") return response(200, await avitoMessengerMarkRead(sql, profile, input), event);
     if (input.op === "avito_messenger_templates_save") return response(200, await avitoMessengerSaveTemplates(sql, profile, input), event);
     if (input.op === "avito_messenger_personal_templates_save") return response(200, await avitoMessengerSavePersonalTemplates(sql, profile, input), event);
