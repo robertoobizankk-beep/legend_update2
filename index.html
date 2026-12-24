@@ -411,7 +411,7 @@ th,td{padding:10px 9px}
 <section class="avito-section" id="avitoMessengerSection">
 <div class="avito-section-heading"><div><h2>Сообщения Avito</h2><p>Переписки клиентов из корпоративного аккаунта. Доступ распределяется по ответственному за объявление.</p></div><button onclick="loadAvitoMessenger()">↻ Обновить</button></div>
 <div class="avm-summary" id="avitoMessengerSummary"><div class="avm-stat"><span>Требуют ответа</span><strong>—</strong></div><div class="avm-stat"><span>Все переписки</span><strong>—</strong></div><div class="avm-stat"><span>Не распределено</span><strong>—</strong></div></div>
-<div class="avm-actions"><button class="primary" onclick="openAvitoMessengerList('all')">Показать список сообщений</button><button onclick="openAvitoMessengerBulk()">Быстрый ответ</button><button id="avitoMessengerTemplatesBtn" class="hidden" onclick="openAvitoMessengerTemplates()">Настроить шаблоны</button></div>
+<div class="avm-actions"><button class="primary" id="avitoMessagesOpenBtn" onclick="openAvitoMessengerList('all')">Показать список сообщений</button><button onclick="openAvitoMessengerBulk()">Быстрый ответ</button><button onclick="openAvitoPersonalTemplates()">Мои шаблоны</button><button id="avitoMessengerTemplatesBtn" class="hidden" onclick="openAvitoMessengerTemplates()">Общие шаблоны</button></div>
 <div class="muted" id="avitoMessengerStatus" style="margin-top:10px">Нажмите «Обновить», чтобы загрузить переписки.</div>
 </section>
 <div class="avito-stats" id="avitoStats"></div>
@@ -437,7 +437,8 @@ th,td{padding:10px 9px}
 let crmDb=null,session=null,profile=null,leads=[],activities=[],profiles=[],stageHistory=[],changeHistory=[],tab='pipeline';
 let avitoData={accounts:[],calls:[],employees:[],can_view_all:false,integration_ready:false};
 let avitoEmployees=[],avitoEmployeeProfiles=[];
-let avitoMessengerChats=[],avitoMessengerTemplates=[],avitoMessengerProfiles=[],avitoMessengerCurrentChat=null;
+let avitoMessengerChats=[],avitoMessengerTemplates=[],avitoMessengerPersonalTemplates=[],avitoMessengerProfiles=[],avitoMessengerCurrentChat=null;
+let avmFullLoadPromise=null,avmFullLoadedAt=0,avmUnreadCheckPromise=null,avmUnreadCheckedAt=0,avmUnreadPollTimer=null;
 
 const YDB_API='https://functions.yandexcloud.net/d4e3r90g8c0i16s68v17';
 const SESSION_STORAGE_KEY='legendiz_crm_session_v1';
@@ -615,9 +616,7 @@ async function autoRefreshAvitoCalls(){
  try{
   if(status)status.textContent='Проверяем новые звонки…';
   const sync=await ydbCall({op:'avito_calltracking_auto_sync'});
-  const fresh=await ydbCall({op:'avito_all'});
-  avitoData=fresh;
-  if(tab==='avito')renderAvito();
+  if(tab==='avito'){const fresh=await ydbCall({op:'avito_all'});avitoData=fresh;renderAvito();}
   const syncNote=sync?.reason==='initial_sync_required'?' · сначала выполните первичную синхронизацию':(sync?.skipped?' · идёт загрузка истории':'');
   if(status)status.textContent='Автообновление · '+new Date().toLocaleTimeString('ru-RU')+syncNote;
  }catch(e){
@@ -628,24 +627,30 @@ async function autoRefreshAvitoCalls(){
 function subscribe(){
   if(ydbSyncTimer)clearInterval(ydbSyncTimer);
   if(avitoAutoTimer)clearInterval(avitoAutoTimer);
-  if(ydbVisibilityHandler)document.removeEventListener('visibilitychange',ydbVisibilityHandler);
+  if(avmUnreadPollTimer)clearInterval(avmUnreadPollTimer);
+  if(ydbVisibilityHandlerdocument.removeEventListener('visibilitychange',ydbVisibilityHandler);
   const syncVisible=()=>{
     if(ydbSyncTimer)clearInterval(ydbSyncTimer);
     if(avitoAutoTimer)clearInterval(avitoAutoTimer);
-    ydbSyncTimer=null;avitoAutoTimer=null;
+    if(avmUnreadPollTimer)clearInterval(avmUnreadPollTimer);
+    ydbSyncTimer=null;avitoAutoTimer=null;avmUnreadPollTimer=null;
     if(document.visibilityState==='visible'){
       refreshAll();
       autoRefreshAvitoCalls();
-      ydbSyncTimer=setInterval(()=>refreshAll(),15000);
+      ydbSyncTimer=setInterval(()=>refreshAll(),60000);
       avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
+      checkAvitoUnread();
+      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),60000);
     }
   };
   ydbVisibilityHandler=syncVisible;
   document.addEventListener('visibilitychange',ydbVisibilityHandler);
   if(document.visibilityState==='visible'){
-    ydbSyncTimer=setInterval(()=>refreshAll(),15000);
+    ydbSyncTimer=setInterval(()=>refreshAll(),60000);
     autoRefreshAvitoCalls();
     avitoAutoTimer=setInterval(()=>autoRefreshAvitoCalls(),20000);
+      checkAvitoUnread();
+      avmUnreadPollTimer=setInterval(()=>checkAvitoUnread(),60000);
   }
 }
 let testData={tests:[],attempts:[],managers:[]},testView="tests",testDraftQuestions=[];
@@ -2107,6 +2112,9 @@ h1,h2,h3,h4,h5,h6,
 #avitoMessengerSection .avm-stat span{display:block;color:#a7afb7;font-size:12px}
 #avitoMessengerSection .avm-stat strong{display:block;color:#f1eee8;font-size:26px;margin-top:5px}
 #avitoMessengerSection .avm-actions{display:flex;gap:9px;flex-wrap:wrap}
+#avitoMessagesOpenBtn,#avitoTab{position:relative}
+#avitoMessagesOpenBtn.has-unread:after,#avitoTab.has-unread:after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:#ef4444;box-shadow:0 0 0 2px var(--card);top:5px;right:5px}
+#avitoTab.has-unread:after{top:7px;right:8px;box-shadow:0 0 0 2px var(--dark)}
 #avitoMessengerSection .avm-actions button{min-height:40px}
 .avm-modal{max-width:900px!important;width:min(900px,96vw)!important;max-height:88vh;overflow:auto}
 .avm-toolbar{display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin:12px 0}
@@ -2128,6 +2136,7 @@ h1,h2,h3,h4,h5,h6,
 .avm-check-row{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-bottom:1px solid var(--line)}
 .avm-check-row input{width:auto;margin-top:3px}.avm-check-row span{flex:1;min-width:0}
 .avm-template-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.avm-personal-template{min-width:0;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--card)}
 @media(max-width:600px){#avitoMessengerSection .avm-summary{grid-template-columns:1fr 1fr}.avm-template-grid{grid-template-columns:1fr}.avm-chat-meta{display:none}.avm-message{max-width:94%}}
 </style>
 
@@ -2140,24 +2149,44 @@ function avmText(message){return String(message?.content?.text||message?.text||m
 function avmLastMessage(messages){
  return [...(messages||[])].sort((a,b)=>Number(a?.created||a?.created_at||0)-Number(b?.created||b?.created_at||0)).at(-1)||null;
 }
-const avmOriginalLoadAvito=loadAvito;
-loadAvito=async function(...args){
- const result=await avmOriginalLoadAvito.apply(this,args);
- try{await loadAvitoMessenger()}catch(e){}
- return result;
-};
-async function loadAvitoMessenger(){
+function avmSetUnreadBadge(count){
+ const unread=Number(count||0)>0;
+ $('avitoMessagesOpenBtn')?.classList.toggle('has-unread',unread);
+ $('avitoTab')?.classList.toggle('has-unread',unread);
+}
+async function loadAvitoMessenger(force=false){
+ if(!force&&avitoMessengerChats.length&&Date.now()-avmFullLoadedAt<15000)return {chats:avitoMessengerChats,templates:avitoMessengerTemplates,personal_templates:avitoMessengerPersonalTemplates};
+ if(avmFullLoadPromise)return avmFullLoadPromise;
  const status=$('avitoMessengerStatus'),btns=$('avitoMessengerTemplatesBtn');
  if(status)status.textContent='Загружаем переписки Avito…';
- try{
-  const result=await ydbCall({op:'avito_messenger_chats'});
-  avitoMessengerChats=result.chats||[];avitoMessengerTemplates=result.templates||[];avitoMessengerProfiles=result.profiles||[];
-  const summary=$('avitoMessengerSummary');
-  if(summary)summary.innerHTML=[['Требуют ответа',result.unanswered_count||0],['Все переписки',result.total||0],['Не распределено',result.unassigned_count||0]].map(x=>'<div class="avm-stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('');
-  if(btns)btns.classList.toggle('hidden',!avmLeader());
-  if(status)status.textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU')+'. Доступно переписок: '+(result.total||0)+'.';
-  return result;
- }catch(e){if(status)status.textContent='Не удалось загрузить сообщения: '+(e.message||e);throw e}
+ avmFullLoadPromise=(async()=>{
+  try{
+   const result=await ydbCall({op:'avito_messenger_chats'});
+   avitoMessengerChats=result.chats||[];avitoMessengerTemplates=result.templates||[];avitoMessengerPersonalTemplates=result.personal_templates||[];avitoMessengerProfiles=result.profiles||[];
+   avmFullLoadedAt=Date.now();
+   const summary=$('avitoMessengerSummary');
+   if(summary)summary.innerHTML=[['Требуют ответа',result.unanswered_count||0],['Все переписки',result.total||0],['Не распределено',result.unassigned_count||0]].map(x=>'<div class="avm-stat"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('');
+   if(btns)btns.classList.toggle('hidden',!avmLeader());
+   avmSetUnreadBadge(result.new_unread_count||0);
+   if(status)status.textContent='Обновлено: '+new Date().toLocaleTimeString('ru-RU')+'. Доступно переписок: '+(result.total||0)+'.';
+   return result;
+  }catch(e){if(status)status.textContent='Не удалось загрузить сообщения: '+(e.message||e);throw e}
+ })().finally(()=>{avmFullLoadPromise=null});
+ return avmFullLoadPromise;
+}
+async function checkAvitoUnread(){
+ if(avmUnreadCheckPromise||!profile||document.visibilityState!=='visible')return avmUnreadCheckPromise;
+ if(Date.now()-avmUnreadCheckedAt<45000)return;
+ avmUnreadCheckPromise=(async()=>{
+  try{const result=await ydbCall({op:'avito_messenger_chats',summary_only:true});avmUnreadCheckedAt=Date.now();avmSetUnreadBadge(result.new_unread_count||0);}
+  catch(e){console.warn('Avito unread check:',e?.message||e)}
+ })().finally(()=>{avmUnreadCheckPromise=null});
+ return avmUnreadCheckPromise;
+}
+function avmAllTemplates(){return [...(avitoMessengerTemplates||[]).map(t=>({...t,template_scope:'common'})),...(avitoMessengerPersonalTemplates||[]).map(t=>({...t,template_scope:'personal'}))];}
+async function avmMarkInboxSeen(){
+ try{await ydbCall({op:'avito_messenger_mark_inbox_seen'});avmSetUnreadBadge(0);avmUnreadCheckedAt=Date.now();}
+ catch(e){console.warn('Mark inbox seen:',e?.message||e)}
 }
 function avmOpenModal(html){
  $('modal').classList.add('avm-modal');$('modal').innerHTML=html;$('overlay').classList.remove('hidden');
@@ -2170,7 +2199,8 @@ function avmRenderChatList(filter='all',query=''){
  list.innerHTML=rows.length?rows.map(c=>'<button class="avm-chat" onclick="openAvitoMessengerChat(\''+esc(c.id)+'\')"><div class="avm-chat-main"><div class="avm-chat-title">'+esc(c.client_name||'Клиент Avito')+(c.title?' · '+esc(c.title):'')+'</div><div class="avm-chat-preview">'+esc(c.last_text||'Нет текста последнего сообщения')+'</div><div><span class="avm-tag '+(c.requires_reply?'wait':!c.owner_id?'unassigned':'')+'">'+(c.requires_reply?'Требует ответа':!c.owner_id?'Не распределено':'Ответственный: '+esc(c.owner_name||'назначен'))+'</span></div></div><div class="avm-chat-meta">'+avmDate(c.last_created)+'<br>Непрочитано: '+Number(c.unread_count||0)+'</div></button>').join(''):'<p class="muted">Переписки по выбранному фильтру не найдены.</p>';
 }
 async function openAvitoMessengerList(filter='all'){
- try{await loadAvitoMessenger()}catch(e){alert(e.message||e);return}
+ await avmMarkInboxSeen();
+ try{await loadAvitoMessenger(true)}catch(e){alert(e.message||e);return}
  avmOpenModal('<div class="avito-section-heading"><div><h2>Сообщения Avito</h2><p>Список переписок, закреплённых за сотрудниками.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-toolbar"><select id="avmListFilter" onchange="avmRenderChatList(this.value,$(\'avmListSearch\').value)"><option value="all">Все переписки</option><option value="unanswered">Требуют ответа</option><option value="answered">Уже отвеченные</option><option value="unassigned">Не распределено</option></select><input id="avmListSearch" placeholder="Поиск по клиенту или сообщению" oninput="avmRenderChatList($(\'avmListFilter\').value,this.value)"><button onclick="loadAvitoMessenger().then(()=>avmRenderChatList($(\'avmListFilter\').value,$(\'avmListSearch\').value))">Обновить</button></div><div id="avmChatList" class="avm-chat-list"></div>');
  $('avmListFilter').value=filter;avmRenderChatList(filter,'');
 }
@@ -2181,13 +2211,13 @@ async function openAvitoMessengerChat(chatId){
   await ydbCall({op:'avito_messenger_mark_read',chat_id:chatId}).catch(()=>{});
   const messages=avitoMessengerCurrentChat.messages;
   const body=messages.length?messages.map(m=>'<div class="avm-message '+(m.type==='system'?'system':m.direction==='out'?'out':'in')+'">'+esc(avmText(m)||'Сообщение без текстового содержимого')+'<small>'+(m.direction==='out'?'LEGENDIZ':m.type==='system'?'Система Avito':'Клиент')+' · '+avmDate(m.created||m.created_at)+'</small></div>').join(''):'<p class="muted">История сообщений пока пуста.</p>';
-  const templateButtons=avitoMessengerTemplates.map((t,i)=>'<button type="button" onclick="avmInsertTemplate('+i+')">'+esc(t.title||('Шаблон '+(i+1)))+'</button>').join('');
+  const templateButtons=avmAllTemplates().map((t,i)=>'<button type="button" onclick="avmInsertTemplate('+i+')">'+(t.template_scope==='personal'?'★ ':'')+esc(t.title||('Шаблон '+(i+1)))+'</button>').join('');
   avmOpenModal('<div class="avito-section-heading"><div><h2>'+esc(result.chat.client_name||'Переписка Avito')+'</h2><p>'+esc(result.chat.title||'Объявление не определено')+' · '+esc(result.chat.item_id||'ID объявления неизвестен')+'</p></div><button onclick="openAvitoMessengerList(\'all\')">← К списку</button></div><div id="avmMessages" class="avm-messages">'+body+'</div><div class="avm-compose"><div class="avm-toolbar">'+templateButtons+'</div><textarea id="avmComposeText" maxlength="1000" placeholder="Напишите ответ клиенту…"></textarea><div class="avm-compose-actions"><span class="muted">До 1000 символов</span><button class="primary" onclick="sendAvitoMessengerMessage()">Отправить</button></div></div>');
  avmAddOwnerControl(chatId,result.chat.owner_id);const box=$('avmMessages');if(box)box.scrollTop=box.scrollHeight;
  }catch(e){alert(e.message||e)}
 }
 function avmInsertTemplate(index){
- const t=avitoMessengerTemplates[index];if(!t)return;
+ const t=avmAllTemplates()[index];if(!t)return;
  const field=$('avmComposeText');if(field){field.value=t.text||'';field.focus()}
 }
 
@@ -2214,9 +2244,20 @@ async function sendAvitoMessengerMessage(){
  }catch(e){alert(e.message||e)}
  finally{if(btn)btn.disabled=false}
 }
+async function openAvitoPersonalTemplates(){
+ try{await loadAvitoMessenger()}catch(e){alert(e.message||e);return}
+ const t=avitoMessengerPersonalTemplates||[];
+ const rows=Array.from({length:8},(_,i)=>'<div class="avm-personal-template"><label>Название '+(i+1)+'</label><input id="avmPersonalTitle'+i+'" maxlength="60" value="'+esc(t[i]?.title||'')+'" placeholder="Например: Первый ответ"><label>Текст сообщения</label><textarea id="avmPersonalText'+i+'" maxlength="1000" rows="3" placeholder="Текст вашего шаблона…">'+esc(t[i]?.text||'')+'</textarea></div>').join('');
+ avmOpenModal('<div class="avito-section-heading"><div><h2>Мои шаблоны сообщений</h2><p>Личные шаблоны видны только в вашем аккаунте CRM. Можно сохранить до 8 шаблонов.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-template-grid">'+rows+'</div><div class="avm-toolbar"><button class="primary" onclick="saveAvitoPersonalTemplates()">Сохранить мои шаблоны</button></div>');
+}
+async function saveAvitoPersonalTemplates(){
+ const templates=Array.from({length:8},(_,i)=>({title:$('avmPersonalTitle'+i)?.value||'',text:$('avmPersonalText'+i)?.value||''})).filter(t=>t.title.trim()&&t.text.trim());
+ try{const r=await ydbCall({op:'avito_messenger_personal_templates_save',templates});avitoMessengerPersonalTemplates=r.templates||templates;avmCloseModal();alert('Личные шаблоны сохранены.');}
+ catch(e){alert(e.message||e)}
+}
 async function openAvitoMessengerTemplates(){
  if(!avmLeader())return alert('Настраивать шаблоны может только руководство.');
- try{if(!avitoMessengerTemplates.length)await loadAvitoMessenger()}catch(e){alert(e.message||e);return}
+ try{if(!avitoMessengerTemplates.length)await loadAvitoMessenger(true)}catch(e){alert(e.message||e);return}
  const t=avitoMessengerTemplates;
  avmOpenModal('<div class="avito-section-heading"><div><h2>Шаблоны быстрых ответов</h2><p>Общие шаблоны для всех сотрудников компании.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-template-grid">'+[0,1].map(i=>'<div><label>Название шаблона '+(i+1)+'</label><input id="avmTemplateTitle'+i+'" maxlength="60" value="'+esc(t[i]?.title||'Шаблон '+(i+1))+'"><label>Текст сообщения</label><textarea id="avmTemplateText'+i+'" maxlength="1000" rows="5">'+esc(t[i]?.text||'')+'</textarea></div>').join('')+'</div><div class="avm-toolbar"><button class="primary" onclick="saveAvitoMessengerTemplates()">Сохранить шаблоны</button></div>');
 }
@@ -2225,13 +2266,13 @@ async function saveAvitoMessengerTemplates(){
  try{const r=await ydbCall({op:'avito_messenger_templates_save',templates});avitoMessengerTemplates=r.templates||templates;avmCloseModal();alert('Общие шаблоны сохранены.')}catch(e){alert(e.message||e)}
 }
 async function openAvitoMessengerBulk(){
- try{await loadAvitoMessenger()}catch(e){alert(e.message||e);return}
+ try{await loadAvitoMessenger(true)}catch(e){alert(e.message||e);return}
  const rows=avitoMessengerChats.filter(c=>c.requires_reply&&c.owner_id);
- avmOpenModal('<div class="avito-section-heading"><div><h2>Быстрый ответ</h2><p>Выбери чаты. Перед каждой отправкой CRM повторно проверит, не ответил ли менеджер.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-toolbar"><select id="avmBulkTemplate" onchange="avmApplyBulkTemplate()"><option value="-1">Выбрать шаблон…</option>'+avitoMessengerTemplates.map((t,i)=>'<option value="'+i+'">'+esc(t.title||('Шаблон '+(i+1)))+'</option>').join('')+'</select><button onclick="avmToggleBulk(true)">Выбрать все</button><button onclick="avmToggleBulk(false)">Снять выбор</button></div><textarea id="avmBulkText" maxlength="1000" rows="4" placeholder="Текст сообщения для выбранных клиентов…"></textarea><div class="avm-toolbar"><strong id="avmBulkCount">'+rows.length+' чатов ожидают ответа</strong></div><div id="avmBulkRows" class="avm-chat-list">'+(rows.length?rows.map(c=>'<label class="avm-check-row"><input type="checkbox" class="avm-bulk-check" value="'+esc(c.id)+'" checked><span><b>'+esc(c.client_name||'Клиент Avito')+'</b><br><small>'+esc(c.title||'Объявление не определено')+' · '+esc(c.owner_name||'')+'</small><br><small>'+esc(c.last_text||'')+'</small></span><small>'+avmDate(c.last_created)+'</small></label>').join(''):'<p class="muted">Нет чатов, ожидающих ответа.</p>')+'</div><div class="avm-toolbar"><button class="primary" '+(!rows.length?'disabled':'')+' onclick="sendAvitoMessengerBulk()">Проверить и отправить выбранным</button></div>');
+ avmOpenModal('<div class="avito-section-heading"><div><h2>Быстрый ответ</h2><p>Выбери чаты. Перед каждой отправкой CRM повторно проверит, не ответил ли менеджер.</p></div><button onclick="avmCloseModal()">Закрыть</button></div><div class="avm-toolbar"><select id="avmBulkTemplate" onchange="avmApplyBulkTemplate()"><option value="-1">Выбрать шаблон…</option>'+avmAllTemplates().map((t,i)=>'<option value="'+i+'">'+(t.template_scope==='personal'?'★ ':'')+esc(t.title||('Шаблон '+(i+1)))+'</option>').join('')+'</select><button onclick="avmToggleBulk(true)">Выбрать все</button><button onclick="avmToggleBulk(false)">Снять выбор</button></div><textarea id="avmBulkText" maxlength="1000" rows="4" placeholder="Текст сообщения для выбранных клиентов…"></textarea><div class="avm-toolbar"><strong id="avmBulkCount">'+rows.length+' чатов ожидают ответа</strong></div><div id="avmBulkRows" class="avm-chat-list">'+(rows.length?rows.map(c=>'<label class="avm-check-row"><input type="checkbox" class="avm-bulk-check" value="'+esc(c.id)+'" checked><span><b>'+esc(c.client_name||'Клиент Avito')+'</b><br><small>'+esc(c.title||'Объявление не определено')+' · '+esc(c.owner_name||'')+'</small><br><small>'+esc(c.last_text||'')+'</small></span><small>'+avmDate(c.last_created)+'</small></label>').join(''):'<p class="muted">Нет чатов, ожидающих ответа.</p>')+'</div><div class="avm-toolbar"><button class="primary" '+(!rows.length?'disabled':'')+' onclick="sendAvitoMessengerBulk()">Проверить и отправить выбранным</button></div>');
 }
 function avmToggleBulk(checked){document.querySelectorAll('.avm-bulk-check').forEach(x=>x.checked=checked);avmUpdateBulkCount()}
 function avmUpdateBulkCount(){const n=document.querySelectorAll('.avm-bulk-check:checked').length;if($('avmBulkCount'))$('avmBulkCount').textContent='Выбрано чатов: '+n}
-function avmApplyBulkTemplate(){const i=Number($('avmBulkTemplate')?.value??-1),t=avitoMessengerTemplates[i];if(t&&$('avmBulkText'))$('avmBulkText').value=t.text||''}
+function avmApplyBulkTemplate(){const i=Number($('avmBulkTemplate')?.value??-1),t=avmAllTemplates()[i];if(t&&$('avmBulkText'))$('avmBulkText').value=t.text||''}
 async function sendAvitoMessengerBulk(){
  const chat_ids=[...document.querySelectorAll('.avm-bulk-check:checked')].map(x=>x.value),text=String($('avmBulkText')?.value||'').trim();
  if(!chat_ids.length)return alert('Выбери хотя бы один чат.');
