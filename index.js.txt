@@ -1994,7 +1994,7 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
     const safeError = String(tokenData?.error || "").slice(0, 160);
     const safeDescription = String(tokenData?.error_description || tokenData?.message || "").slice(0, 240);
     const safeBody = !tokenData
-      ? tokenRaw.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 180)
+      ? tokenRaw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180)
       : "";
     const details = [
       "HTTP 200",
