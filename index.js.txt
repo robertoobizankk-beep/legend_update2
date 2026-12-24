@@ -2127,7 +2127,8 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
   } catch (error) {
     accountCheckWarning = "Не удалось проверить accounts/self: " + String(error?.message || error).slice(0, 180) + ".";
   }
-  if (!accountId && !statsError) statsError = accountCheckWarning || "Avito не вернул ID корпоративного аккаунта.";
+  if (accountCheckWarning) statsError = accountCheckWarning;
+  if (!accountId && !statsError) statsError = "Avito не вернул ID корпоративного аккаунта.";
   const crmEmployeeMap = state.employee_profile_map || {};
   const manualAdMap = state.item_owner_map_v2 || {};
   if (!Object.keys(crmEmployeeMap).length && !statsError) statsError = "Сотрудники Avito пока не сопоставлены с профилями CRM. Звонки сохранены; после настройки сопоставления их можно распределить автоматически.";
@@ -2191,7 +2192,7 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
           }
         } else {
           const detail = describeAvitoError(statsApiError || statsData?.message || statsData || statsRaw);
-          statsError = "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + (detail ? ". Ответ Avito: " + detail.slice(0, 260) : ". Avito не передало описание ошибки") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации."; 
+          statsError = [accountCheckWarning, "Статистика сотрудников Avito недоступна" + (statsResponse.status ? " (HTTP " + statsResponse.status + ")" : "") + (detail ? ". Ответ Avito: " + detail.slice(0, 260) : ". Avito не передало описание ошибки") + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации."].filter(Boolean).join(" "); 
         }
       } catch (error) {
         statsError = "Не удалось получить дневную статистику сотрудников Avito: " + String(error?.message || error).slice(0, 180) + ". Звонки будут сохранены без автоматического ответственного до повторной синхронизации."; 
