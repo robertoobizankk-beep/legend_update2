@@ -1936,7 +1936,7 @@ async function getAvitoCredentials() {
 }
 
 async function avitoCallTrackingRun(sql, profile, input, mode) {
-  if (!isLeader(profile)) throw httpError("Подключать и синхронизировать корпоративный Avito может только руководитель или БОСС.", 403);
+  if (!isLeader(profile) && mode !== "auto") throw httpError("Подключать и синхронизировать корпоративный Avito может только руководитель или БОСС.", 403);
 
   const { clientId, clientSecret } = await getAvitoCredentials();
   if (!clientId || !clientSecret) throw httpError("Задайте AVITO_CLIENT_ID и AVITO_CLIENT_SECRET в переменных окружения Cloud Function.", 503);
@@ -2087,6 +2087,10 @@ async function avitoCallTrackingRun(sql, profile, input, mode) {
   }
 
   let progress = state.sync_progress || null;
+  // Background polling must never take over a user-started historical import.
+  if (mode === "auto" && progress?.history_mode) {
+    return { ok: true, skipped: true, message: "Историческая загрузка выполняется вручную." };
+  }
   if (progress && (explicitFrom || explicitTo)) {
     throw httpError("Историческая загрузка уже выполняется. Нажмите «Продолжить загрузку», чтобы закончить текущий период.", 409);
   }
@@ -3330,6 +3334,7 @@ export async function handler(event) {
     if (input.op === "avito_settings_save") return response(200, await avitoSettingsSave(sql, profile, input), event);
     if (input.op === "avito_calltracking_check") return response(200, await avitoCallTrackingRun(sql, profile, input, "check"), event);
     if (input.op === "avito_calltracking_sync") return response(200, await avitoCallTrackingRun(sql, profile, input, "sync"), event);
+    if (input.op === "avito_calltracking_auto_sync") return response(200, await avitoCallTrackingRun(sql, profile, input, "auto"), event);
     if (input.op === "push_config") return response(200, { public_key: String(process.env.VAPID_PUBLIC_KEY || "") }, event);
     if (input.op === "push_subscribe") return response(200, await pushSubscribeOp(sql, profile, input), event);
     if (input.op === "push_unsubscribe") return response(200, await pushUnsubscribeOp(sql, profile, input), event);
